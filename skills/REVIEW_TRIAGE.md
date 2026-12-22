@@ -1,11 +1,11 @@
 ---
 name: review-triage
-description: Slash command /review-triage. Mechanized review-claim triage per CODER.md §5 — record claims, cascade/scope gates, red-light proof, gated fixes. All store writes go through review_triage.py; judgment gates run as narrow-goal subagents. Use after any review produces claims.
+description: Slash command /review-triage. Mechanized review-claim triage per factory/CODER.md §5 — record claims, cascade/scope gates, red-light proof, gated fixes. All store writes go through review_triage.py; judgment gates run as narrow-goal subagents. Use after any review produces claims.
 ---
 
 # Review Triage
 
-**This skill is the review-claim triage and red-light procedure.** `~/agents/CODER.md` §5 mandates it after any review and states the invariants; the workflow below is the definition of the steps.
+**This skill is the review-claim triage and red-light procedure.** `~/agents/factory/CODER.md` §5 mandates it after any review and states the invariants; the workflow below is the definition of the steps.
 
 **All review-store writes go through the script.** Never hand-edit `review.md` or `<ID>.md` files during triage — the script enforces gate order, full IDs, required evidence, and store consistency:
 
@@ -64,19 +64,19 @@ Judgment gates run as **subagents with one narrow goal each**. Give the subagent
 5. **Trace** — spawn a trace subagent per passed claim, before any red-light work. Goal: read the code at the claim's quick-ref on **current HEAD** and trace the path the claim depends on — where the value comes from, its types and DB constraints, existing guards, the call sites. The claim's own description and stored code snippets are **not** evidence; they describe the code as it was when the claim was written. Verdict, recorded via the script (which refuses red-light until `trace:possible`):
    ```bash
    review_triage.py --dir <DIR> --repo <checkout> trace <ID> --possible --path "<quick-ref trace of how the defect manifests>"
-   review_triage.py --dir <DIR> --repo <checkout> trace <ID> --impossible --evidence "<code-snip quotes: types/guards/constraints>"
-   review_triage.py --dir <DIR> --repo <checkout> trace <ID> --already-fixed <sha> --evidence "<code-snip quotes of the fix>"   # sha must be an ancestor of HEAD
+   review_triage.py --dir <DIR> --repo <checkout> trace <ID> --impossible --evidence "<repo:hash:path:line at HEAD and relevant constraint or short excerpt>"
+   review_triage.py --dir <DIR> --repo <checkout> trace <ID> --already-fixed <sha> --evidence "<repo:hash:path:line at HEAD and observed fix>"   # sha must be an ancestor of HEAD
    ```
    **Every claim resolves with a committed test in code — never agent speculation.** A `possible` verdict leads to a red proof test; `impossible` and `already-fixed` lead to a **green disproof test** — one committed test pinning why the claim cannot happen (e.g. an empty entity id cannot reach the call) or guarding the prior fix. Spawn a disproof subagent for it, then close via:
    ```bash
    review_triage.py --dir <DIR> --repo <checkout> disprove <ID> --sha <sha> --test "file:case" --output "<green run output>"
    ```
    `UNPROVEN` is reserved for the rare claim where neither a red proof nor a green disproof is constructable — it stays open for the user.
-6. **Red-light** — spawn a red-light subagent per traced-possible claim. Goal: write ONE failing test in the real suite proving this claim, commit it red (the `--no-verify` carve-out, CODER.md §5 step 7), return `sha + file:case + raw red output`. Record (the script verifies the sha exists and touches the test file):
+6. **Red-light** — spawn a red-light subagent per traced-possible claim. Goal: write ONE failing test in the real suite proving this claim, commit it red (the `--no-verify` carve-out, factory/CODER.md §5 step 7), return `sha + file:case + raw red output`. Record (the script verifies the sha exists and touches the test file):
    ```bash
    review_triage.py --dir <DIR> --repo <checkout> redlight <ID> --sha <sha> --test "file:case" --output "<raw failure>"
    ```
-   If the subagent cannot make a test fail: `unproven <ID> --probe "<test code>" --output "<passing output>"` — no fix happens.
+   If the subagent cannot make a test fail: `unproven <ID> --probe "<repo:hash:path:line or reproduction steps>" --output "<passing output>"` — no fix happens.
 7. **Fix** — spawn a fixer subagent per red-lighted claim. Goal: design the fix **from the trace, not from the reviewer's suggestion**, then make the minimum production change, within the micro-spec's scope, to turn that one test green; never edit the test; micro-review the diff (anti-patterns, security, steering/micro-spec, acceptance criteria). Before writing code the fixer must:
    - Re-examine the problem itself — the trace's mechanism is the spec, the claim's prose is not.
    - Audit the recorded `fix:` suggestion before reusing any part of it: compounding issues and design failures; out-of-scope additions and code bloat; over-engineering measured against the happy path most code takes — especially when the fix targets an edge case, worst of all an edge case of an edge case.

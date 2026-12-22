@@ -9,8 +9,8 @@
 - Mark proposed concept mappings as assumptions until supported by evidence.
 - Trace callers, consumers, parallel paths, and boundary crossings around changed symbols.
 - Check documented identity, cardinality, ownership, permissions, lifecycle transitions, and contract invariants where relevant.
-- Use graph results to select source paths for inspection.
+- Use QMD results to select source paths for inspection.
 - Prove each finding using current code, a trace, or a test.
 - Record the dependency path and violated invariant with the finding when useful.
 - Report unmapped concepts and missing edges as coverage gaps.
-- Keep the graph advisory; it does not replace reading the diff or executing required checks.
+- Read the diff and execute the required checks independently of search results.

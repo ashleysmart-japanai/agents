@@ -1,12 +1,14 @@
 # Task File
 
-The grammar of `task.md`, the coder's task context file. `ISSUE_TRACKING.md` owns the rest of the review directory; this file owns `task.md`.
+The grammar of `task.md`, the factory team's task context file.
 
 ## Rules
 
-- `task.md` is a sibling of `review.md` in the review directory.
-- `task.md` is not the tasking file: `agent_tasking.md` is the agent's spec in the repo (`design/AGENT_TASKING.md` § Tasking file); `task.md` is the review-store context file with user-owned content.
-- The coder owns `task.md`; reviewers and subagents read it, never edit it.
+- For an existing PR, keep `task.md` beside `review.md` in the review directory.
+- Before a PR exists, keep `task.md` beside its human spec. When a PR is assigned, move it to the review directory with its approved text and decision history intact.
+- Keep the user-owned task context in `task.md` and the implementation plan in [`agent_tasking.md`](../design/AGENT_TASKING.md#tasking-file).
+- [Specer](../factory/SPECER.md) creates and maintains `task.md` with the user.
+- Other roles read `task.md` and send proposed updates to Specer.
 - No update to `task.md` without the user's approval.
   - Propose the exact text in chat; write it only after the user approves.
 - Record the user's text as close to verbatim as possible.
@@ -19,9 +21,13 @@ The grammar of `task.md`, the coder's task context file. `ISSUE_TRACKING.md` own
 - `# GOAL` — what the task is for this PR.
   - Written at task start.
   - Changes only when the user changes scope.
+  - Add `## Architectural Invariants (NEVER VIOLATE)` under `# GOAL` when project invariants apply.
+  - Reference each applicable `INV-<n>` by ID and link to its source from the project startup instructions.
+  - Keep the rule and its check in the project instructions so they apply to later PRs.
 - `# STATUS` — a summary of where the work is at.
   - Rewritten in place at each update.
   - Proposed after each push and at session end; written on approval.
+  - Reference the verification evidence by invariant ID when reporting completion.
 - `# DECISIONS` — a linear log of direction-affecting decisions and the reason(s) for each.
   - Entry gate: only major actions and direction shifts qualify — calls that change what gets built.
   - An entry that fails the gate is not appended.
@@ -38,6 +44,9 @@ The grammar of `task.md`, the coder's task context file. `ISSUE_TRACKING.md` own
 ```markdown
 # GOAL
 - Extract the record adapter behind a capability interface for this PR.
+
+## Architectural Invariants (NEVER VIOLATE)
+- `INV-1` — tenant isolation, defined in the project's `AGENTS.md`.
 
 # STATUS
 - Adapter extracted; create path green; browse slice pending.

@@ -24,4 +24,6 @@ Run a complete review covering code, security, and design check groups.
 
 3. Record findings following the issue tracking contract in `review/ISSUE_TRACKING.md`.
 
-4. Verify done criteria from `review/REVIEW_METHOD.md`.
+4. Use [Bugs like this one](../review/QMD_BUGS.md) to return QMD precedents for each verified finding.
+
+5. Verify done criteria from `review/REVIEW_METHOD.md`.

@@ -1,184 +1,37 @@
 ---
 name: kg-review
-description: Slash command /kg-review. Review claims or code against prior claims and the reference data, then propose fixes. For each claim — understand the problem, run a Graphify GraphRAG query to locate similar prior items, rank them against the claim, review the prior decisions (supersedes, user rulings, human comments, steering, anti-patterns and design principles), summarise them, and propose a fix grounded in them. Fixes apply only on confirmation; each new ruling is recorded once. Also /reviewer-kg for the support tasks (build, update, lint, remember).
+description: Confirm a checkout and its graph paths, verify a review claim, look up the three best review and service precedents, and propose a fix for approval. Use diagnose-bug for code defects. kg_build indexes a named service from steering and microspecs. kg_lookup retrieves evidence from both graphs.
 ---
 
-# KG Review
+# KG review
 
-Use this skill when the user asks to run `/kg-review`, to KG-review claims, or to review code against prior claims and the reference data.
+## Commands and storage
 
-- **Objective:** review claims or code against prior claims and the reference data, and propose fixes.
-- Building, updating, and linting the graph are support tasks for that objective.
-- Spec: `~/agents/specs/20261118-reviewer-kg/microspec.md`.
+- Script: `~/agents/scripts/build_reviewer_kg.py` (`KG` below).
+- `kg_build <service> --repo-root <checkout>` writes `~/agents-secret/kg/service-<service>/graph.json`. Use the checkout under review. A service such as `ontology` selects Markdown paths containing that service name in `steering/` and microspecs in `specs/`. Use the repository name to index its full steering and microspec corpus.
+- `kg_context <service> --repo-root <checkout>` confirms the checkout stored in the service graph, gives the service graph's source revision, and prints both graph paths. The shared reviewer graph is `~/agents-secret/kg/reviewer/graph.json`. Its append-only decisions live in `memory.jsonl` beside it.
+- `kg_lookup <service> --repo-root <checkout> --finding <store>/<full ID> --top 3 --format json` returns up to three matches total. It takes the best match from each graph when available, then the next review match, filling gaps from either graph. Use `--text` with `--file` or `--diff` for an issue without an ID. Lookup cites a review tracking ID or a documentation path and line.
+- `kg_lint <service>` checks the named graph's links and supersession markers. `update` and `lint` refresh and check the shared reviewer graph.
+- Every command above is an argument to `python3 "$KG"`. Keep graphs and run logs private.
 
-## Inputs
+The service graph indexes the text of Markdown sections with source paths and line ranges. Use QMD for source lookup and verify links against the checkout. A `Supersedes: [old text](relative/path.md#heading)` line in a corrected section links that section to the old section. Omit the anchor to supersede a whole document. Keep both sources in the corpus. The old node gets a `superseded_by` pointer and remains available in the graph. Lookup omits superseded material from current guidance.
 
-- **Claims:** tracking IDs (`B11.2wBdp3GP2TbcM0eotPjNVV`), `store/ID`, or a review store (`~/reviews/<repo>-pr-<n>/`) whose not-closed claims are reviewed.
-- **Code:** a branch or diff; review it per `~/agents/review/REVIEW_METHOD.md` first to produce claims, then run the per-claim review on each.
+## Review workflow
 
-## Tools
+1. **Confirm the target first.** Resolve the claim's repository and branch to the checkout under review. Run `kg_context` and tell the user the checkout path, named service, steering graph path, and reviewer graph path before verifying the claim. Resolve ambiguous mappings with the user. Build or refresh the named graph if the selected checkout or source revision changed. Start a private run with `run-start --target <target> --agent <codex|claude>` and record the preflight as `--kind context`.
+2. **Verify the claim.** Read the full claim and the cited source in the confirmed checkout. Choose the verification method based on the claimed effect.
+   - For a code defect, follow [Diagnose Bug](diagnose-bug/SKILL.md) through the feedback loop, reproduction, and cause. This includes defects in executable test code such as a flaky test or an assertion that passes incorrectly. Stop before applying changes. Record the symptom, reproduction command and result, cause, and origin as `--kind diagnosis`.
+   - For a documentation or test nit, inspect the cited text or test directly and cite the current lines that confirm or disprove the claim. Record the evidence as `--kind understanding`.
+3. **Mark conclusively disproved claims INVALID.** Log the disproof and stop the fix workflow for that claim. Use `python3 ~/agents/skills/review_triage.py --dir "$STORE" invalidate <full ID> --evidence <citation> --why <disproof>` for a tracked claim. The command updates and checks the store under [Issue Tracking](../review/ISSUE_TRACKING.md). For external claims it records a proposed INVALID pending the existing acknowledgement procedure. Preserve cascade and human-owned states. If the evidence is inconclusive, record what is missing.
+4. **Look up the verified issue.** Run `kg_lookup` with the confirmed service, checkout, and full claim ID. Pass `--text` with the confirmed problem and `--log-run "$RUN"`. Use [Bugs like this one](../review/QMD_BUGS.md) for QMD review precedents. Use the shared graph for decisions and service evidence. Log the query and verified prior IDs as understanding evidence. Read the matched steering and microspec sections and the relevant prior decisions. Check which version of each document applies to the code. Treat the lookup as evidence for the fix.
+5. **Propose the fix.** Explain the confirmed problem, applicable service contract, relevant review decisions, proposed change, and verification. Cite matching sources as `path:line` or `store/<full ID>`. Surface conflicts and coverage gaps. Save the proposed diff in `$RUN/proposed.patch`. Wait for the user's acceptance and apply only the approved fix. Rerun the original feedback loop for a code defect. Recheck the cited text or test for a nit.
+6. **Update both graphs after the verified result.** Append any user-confirmed decision with `remember --confidence verified` and `--supersedes <old ID>` for each decision it explicitly replaces. When an accepted change corrects a service contract, record the new steering or microspec section and its explicit supersession link in the approved docs change. Rebuild the named service KG, run `kg_lint`, then refresh and lint the reviewer KG. Preserve the older nodes and decision history. Surface unresolved conflicts for the user to resolve.
 
-- `KG=~/agents/scripts/build_reviewer_kg.py`
-- `G=~/agents-secret/kg/reviewer/graph.json`
-- `CTX='--context similar_to --context touches --context steered_by --context supersedes --context about --context cascade_of'`
-- Precedent links only; `in_store`, `decided_as`, `raised_by`, `exemplifies`, and `cites` are hubs that flood the traversal.
-- `LOG="python3 $KG log --run $RUN"` — append a step to the run log.
+Use `log --run "$RUN" --claim <store>/<full ID> --kind <kind> --text <summary> --evidence <citation>` for material evidence and decisions. `run-report --run "$RUN"` renders the record. Give the user the report and patch paths. Use the [claim-brief format](../style/CLAIM_BRIEF.md) for a single claim and include the full tracking ID for every claim reported. Apply approved fixes per that guide. Run review tracking whenever reading reviewer comments. Run the review-triage workflow only when the user invokes it. Never commit, push, or merge from this workflow.
 
-## Run log
+## Reviewer KG maintenance
 
-- Every `/kg-review` run writes a debug log under `~/review-kg/<YYYYMMDD-HHMMSS>-<target>/`.
-- Start it first: `RUN=$(python3 $KG run-start --target "<claims, store, or branch>" --agent <codex|claude>)`.
-- The run holds `meta.json`, `events.jsonl`, each claim's Graphify output and `match` JSON, and `run.md`.
-- `match --log-run $RUN` logs what the KG found; the agent logs what it used and why with `$LOG`.
-- Each `$LOG` call takes `--claim <store/ID> --kind <kind> --text "<what>"`, plus `--evidence` (file:line, command and result, URL) and `--ref` (prior ID, ruling ID, steering name, reference doc) as needed.
-- Log the step before acting on it; a run with no log entry for a decision is incomplete.
-- Finish with `python3 $KG run-report --run $RUN` and give the user the `run.md` path.
-- The log is private: it holds prior-claim text from other repos; never copy it into a repo.
-
-## Per-claim review
-
-Run these steps for each claim, in order.
-
-1. **Understand the claim:**
-   - Read its `<ID>.md` detail file: title, description, evidence, file, status.
-   - Read the code at the cited `file:line` in the current checkout.
-   - State the problem in one or two lines as data flow, control flow, call order, or state.
-   - Determine the origin per `~/agents/style/CLAIM_BRIEF.md` (Origin): new in this PR, made worse by this PR, or on main before this PR, with the commit or merge-base evidence.
-   - `$LOG --claim <store/ID> --kind understanding --text "<problem>; origin: <origin>" --evidence "<file:line>" --evidence "<commit SHA or merge-base check>"`
-   - Prove it locally: trace the code path, or run the existing failing test; a claim that cannot be proved is reported unproven.
-   - Do not write or commit red tests, and do not run review-triage gates; that is `/review-triage`, run only when the user asks.
-2. **Locate similar items with Graphify GraphRAG:**
-   - `GQ="$RUN/<store>__<ID>.graphify.txt"`
-   - `graphify query "<claim title>" --seed "finding:<store>/<ID>" $CTX --graph $G --budget 8000 > "$GQ"`
-   - For a claim not yet in the graph, omit `--seed` and query with the title and file path.
-3. **Rank what matches the claim:**
-   - `python3 $KG match --finding <store>/<ID> --graphify "$GQ" --log-run "$RUN" --top 8 --format json`
-   - The claim is excluded from its own matches; graph-retrieved and text-retrieved candidates are ranked together.
-   - Follow `~/agents/style/CLAIM_BRIEF.md` § KG search: the shared graph only, no lowered `--top`, a `--decided` rerun when no decided prior is in the top results, and its never-use list.
-   - Keep a prior when it matches the problem, not only the wording; drop false friends (same word, different meaning).
-   - Label each kept prior as same file, same PR, or other PR.
-   - Log each prior: `--kind kept` or `--kind dropped`, with the reason and `--ref <prior ID>`.
-4. **Review the prior instances and their decisions:**
-   - **Outcome:** `fixed`, `rejected`, `out-of-scope`, `not-reproduced`, or `undecided`, from its status.
-   - **Supersedes:** a prior with `superseded_by` is governed by its `current_decision`, not its own outcome.
-   - **User rulings:** `rulings` on a prior and the `prejudgement` block; a `user-ruling` basis decides the handling.
-   - **Human comments:** `justification`, `reviewer_ack`, `pushback`, `reply`, `scope`, and the `thread` URL.
-   - **Steering:** `steering` entries from the stores' `task.md` `# DECISIONS`.
-   - **Reference data:** the `references` on each prior and the top-level reference matches; open the doc and read its Fix section.
-   - Open the prior's `detail` file when a field is truncated or the decision is unclear.
-   - Log what was used: `--kind prior_decision`, `--kind steering`, and `--kind reference`, each with `--ref` and `--evidence`.
-5. **Summarise:**
-   - One line per kept prior: ID, store, outcome, what was decided, and why.
-   - The reference docs and design principles that applied, with the rule from each.
-   - The pre-judgement: basis and verdict.
-   - Coverage gaps: no prior found, or no reference doc for the problem.
-   - Log `--kind prejudgement` (basis, verdict, the ruling or priors it rests on) and each `--kind gap`.
-6. **Propose the fix:**
-   - Base it on the governing prior decision and the reference doc's fix, adapted to the current code.
-   - Reviewer bot suggestions are almost never right: prefer the KG's decided priors and rulings, and treat the bot's fix as a hint to check.
-   - When the reviewer's suggested fix (`reviewer suggested` in the `match` output) differs, log `--kind decision` with both fixes and the reason.
-   - A prior `rejected` or `out-of-scope` decision is stated first; propose against it only with a stated reason.
-   - Write the full unified diff to `$RUN/proposed.patch`, with `file:line` citations; it is not printed in the report.
-   - Log `--kind decision` (what to do and why, with the evidence and refs it rests on) and `--kind proposal` (a summary of the fix and the files it touches).
-
-## Proposal and ruling
-
-1. Print the report in the format of § Report format.
-2. Follow a `user-ruling` pre-judgement without asking how to handle the claim; cite the ruling ID.
-3. Ask once:
-   - which fixes to apply: **all**, a list of tracking IDs, or **none**;
-   - how to handle each claim without a `user-ruling` pre-judgement.
-4. Log the user's answer per claim: `--kind user_response`.
-5. Apply the confirmed fixes per § Apply it.
-6. Record each new ruling once:
-   - `python3 $KG remember --about <store>/<ID> --outcome <o> --confidence verified --title "<the rule as a general statement>" --fix "<how>" --rationale "<user's words>" --source <PR or thread URL>`
-   - Write the title as the general rule so it matches the next occurrence.
-   - Add `--supersedes <prior>` when the ruling contradicts a prior decision.
-   - Record only rulings the user gave.
-   - Log `--kind ruling` with the memory ID `remember` printed.
-7. Close the run: `python3 $KG run-report --run "$RUN"`; give the user the `run.md` path.
-
-## Apply it
-
-- Apply approved fixes per `~/agents/style/CLAIM_BRIEF.md` § Apply it: a background sub-agent per fix, the next claim back to the user at once, consolidation when the sub-agent finishes.
-- In a `/kg-review` run, the sub-agent prompt also holds `$RUN/proposed.patch` and `$RUN`.
-- The sub-agent logs `--kind applied` with the test command and result as `--evidence`.
-- Consolidation is logged as `--kind applied` by the main agent, with the verified diff summary.
-
-## Report format
-
-The chat report is short and readable; detail lives in the run folder.
-
-- One block per claim, separated by a `———` line.
-- No tables, no diffs, no tool output, no lint or test logs in the report.
-- Write each section as terse-srp dot points (`~/agents/style/DOT_POINT_SRP.md`); no paragraphs.
-- Write in ASD-STE100 Simplified Technical English (`~/agents/style/CLAIM_BRIEF.md` § Writing rules); name code only where the reader needs it.
-- When the user asks about one claim, answer with a claim-brief (`~/agents/style/CLAIM_BRIEF.md`).
-
-Each claim block, in this order:
-
-1. Heading: `**<full tracking ID> [<SEVERITY>] — <problem in a few words>**`
-2. **Problem:** two or three dot points — what happens, under what condition, and the effect.
-   - **Origin:** one line — new in this PR, made worse by this PR, or on main before this PR, with the commit SHA.
-3. **Ruling:** one line, only when the pre-judgement basis is `user-ruling` or `conflict` — the ruling ID and what it decides.
-4. **Prior matches:** a numbered list of the top three kept priors, best first.
-   - Each line: `<store>/<full ID> — <Outcome>: <what was decided, one line>`.
-   - Mark a superseded prior `(superseded by <ID>)` and state its current decision instead.
-   - Mark a wording-only match `(wording match, not relevant)`.
-   - Fewer than three: list those found and say `No further match found.`
-   - Never list the claim itself, or the claim's own repeats by later reviewers, as a prior match.
-5. **Fix direction:** one or two lines — what to change and what to preserve.
-   - State a prior `rejected` or `out-of-scope` decision the fix must respect.
-   - **Reviewer suggested:** one line, only when the reviewer's fix differs — the reviewer (bot or human), its fix, and why the fix direction differs.
-6. **Needs:** one line, only when it applies — a cascade approval, a decision only the user can make, or a coverage gap that weakens the match.
-
-After the last block:
-
-- **Apply?** one line naming the choices: `all`, the listed tracking IDs, or `none`; give the recommendation in the same line.
-- **Run log:** the `run.md` path and the `proposed.patch` path.
-
-Example (invented store and IDs):
-
-```md
-**B4.3xYkQmVd8RtLp2WcZaNeHu [MEDIUM] — Checkout drops the selected currency**
-
-**Problem:**
-- A saved-card request sends the card ID but drops the cart's currency.
-- A non-default-currency cart is priced in the default currency.
-
-**Origin:** New in this PR — commit `9f8e7d6c5b4` added the saved-card request without the currency.
-
-**Prior matches:**
-1. shop-pr-210/D7.1aBcDeFgHiJkLmNoPqRsTu — Fixed: checkout carries exactly one payment or cart selector.
-2. shop-pr-210/D9.2bCdEfGhIjKlMnOpQrStUv — Out of scope: card authorization uses the card's stored owner, not the supplied cart.
-3. shop-pr-188/I3.3cDeFgHiJkLmNoPqRsTuVw — Fixed: guest checkout uses the cart selector.
-
-**Fix direction:** forward the currency the cart already holds alongside the card ID; keep the one-selector rule and stored-owner authorization (D9).
-
-———
-```
-
-## Support tasks (`/reviewer-kg`)
-
-- **Refresh before a review:** `python3 $KG update`.
-- **Lint before a review:** `python3 $KG lint`; stop on errors; report warning counts in one line.
-- `/reviewer-kg build` → `python3 $KG build`.
-- `/reviewer-kg update` → `python3 $KG update`.
-- `/reviewer-kg lint` → `python3 $KG lint`; resolve each `W2 conflicting decisions` pair by asking the user and recording a supersede.
-- `/reviewer-kg remember ...` → `python3 $KG remember ...`.
-- After recording rulings: `python3 $KG update` then `python3 $KG lint`.
-
-## Rules
-
-- When the user explicitly asks to use `/kg-review`, treat that request as approval to run the graph commands and to append the rulings the user gives to memory.
-- `/kg-review` does not run `/review-triage`; it does not move claims through triage gates or change their status.
-- Review tracking follows `~/agents/review/ISSUE_TRACKING.md`; review triage (`~/agents/skills/REVIEW_TRIAGE.md`) runs only when the user asks.
-- Ask before applying any fix; apply only the confirmed set, through § Apply it.
-- Never commit or push.
-- Never apply a `NEEDS_REVIEW:cascade` claim without the user's explicit ruling.
-- Never edit or delete lines in `memory.jsonl`; supersede instead.
-- Edit review-store files only through the `~/agents/review/ISSUE_TRACKING.md` procedure.
-- A verified user ruling decides handling; a hypothesis, a prior finding, or a steering note only informs it.
-- The graph is advisory evidence; each claim still needs proof in current code.
-- Keep graph content private: do not copy prior-claim text, evidence, or URLs from other repos into public repos, PR comments, or commits.
-- Cite a prior claim by its full tracking ID and store.
+- `/reviewer-kg build` → `python3 "$KG" build`.
+- `/reviewer-kg update` → `python3 "$KG" update`.
+- `/reviewer-kg lint` → `python3 "$KG" lint`.
+- `/reviewer-kg remember ...` → `python3 "$KG" remember ...`. Append only user decisions and preserve the original entries.

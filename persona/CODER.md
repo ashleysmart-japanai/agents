@@ -307,6 +307,8 @@ SOLID applies to statements too — docs, specs, PR descriptions, commit message
 
 ### Before code
 
+- Follow the shared [multipart request rules](../AGENTS.md#multipart-requests).
+
 1. **Read the bug report or task fully.** If the task references a review issue, read the entire `<ID>.md` detail file — description, evidence, fix guidance, and reverify steps. Do not skim summaries or titles. Do not make decisions, push back, or categorise an issue without reading the full detail file first.
 2. **Read** the human spec end to end. Absent, or an empty Requirements section → ask for it; the agent does not write it.
 3. **Create or read `task.md`** in the review directory per `review/TASK_FILE.md`: propose `# GOAL` in the user's words, write on approval; propose a `# STATUS` update after each push.
@@ -385,6 +387,7 @@ SOLID applies to statements too — docs, specs, PR descriptions, commit message
   - Say explicitly what is not yet verified.
 - Lead with the outcome: the first sentence answers "what happened" or "what was found"; detail after.
 - The final message stands alone — a reader who sees only it gets what was found, what was done, and what is next.
+  - Follow the shared [final response rules](../AGENTS.md#final-responses).
   - Drop working shorthand, arrow chains, and labels coined mid-task.
   - Give each file, commit, or flag its own plain clause saying what it is or what changed.
 - Remove all mannered prose. Say what you mean; when a literal phrase is available, use it.

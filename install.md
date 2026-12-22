@@ -1,103 +1,110 @@
-# Graphify for Codex and Claude Code
+# QMD for Codex and Claude Code
 
-- Install the official `graphifyy` package; its executable is `graphify`.
-- Keep the executable global and each code graph local to its repository.
-- Use the gated skill in this repository for explicit architecture, impact, and ontology-enhanced review requests.
-- Keep ordinary edits and ordinary reviews on their existing workflow.
+- Use Node.js 22 or later.
+- Run setup from a normal terminal.
+- Keep the global reference index separate from private reviews and project code.
+- Skip installation and collection creation when the matching setup already exists.
 
-## Install the CLI on macOS
+## Shared reference material
 
-- Use Python 3.10 or later.
-- Create an isolated environment with your compatible Python executable.
-
-```bash
-/opt/homebrew/bin/python3.13 -m venv "$HOME/.local/share/graphify/venv"
-"$HOME/.local/share/graphify/venv/bin/python" -m pip install 'graphifyy==0.9.97'
-mkdir -p "$HOME/.local/bin"
-ln -s "$HOME/.local/share/graphify/venv/bin/graphify" "$HOME/.local/bin/graphify"
+```sh
+cd "$HOME"
+npm install -g @tobilu/qmd
+qmd --version
+qmd collection list
 ```
 
-- Replace `/opt/homebrew/bin/python3.13` with your compatible interpreter on another Mac.
-- Preserve an existing `~/.local/bin/graphify` installation instead of replacing it blindly.
-- Add `export PATH="$HOME/.local/bin:$PATH"` to the profile of your interactive shell if that directory is missing from PATH.
-- Use the absolute executable path when an IDE agent does not inherit your shell profile.
+- Add the reference collection once.
 
-## Register the gated skill
-
-- Run these commands from the checkout containing this file, normally `~/agents`.
-- PR #14 is on `docs/fde-ds-work-tools`.
-- The current PR worktree is `~/agents-pr14` while `~/agents` retains unrelated uncommitted work.
-- Inspect existing skill directories before copying over a prior installation.
-
-```bash
-mkdir -p "$HOME/.agents/skills/graphify" "$HOME/.claude/skills/graphify"
-cp -R skills/graphify/. "$HOME/.agents/skills/graphify/"
-cp -R skills/graphify/. "$HOME/.claude/skills/graphify/"
-install -m 755 bin/index-code "$HOME/.local/bin/index-code"
+```sh
+qmd collection add "$HOME/agents" --name reference --mask '**/*.md'
 ```
 
-- Current Codex documentation lists `~/.agents/skills` as the user skill directory.
-- This machine also loads skills from `~/.codex/skills`; copy the same skill there when using that runtime instead of creating an unrelated XDG configuration.
-- Each skill uses a `SKILL.md` file with YAML `name` and `description` metadata.
-- Restart the client if the skill does not appear.
-- The managed environment blocked writes to this Mac's Codex discovery directories during setup.
-- Claude registration and the CLI installation succeeded.
-- Complete Codex registration from a normal terminal using the commands below.
+- Refresh after changing guidance.
 
-```bash
-mkdir -p "$HOME/.codex/skills/graphify"
-cp -R skills/graphify/. "$HOME/.codex/skills/graphify/"
+```sh
+(cd "$HOME" && qmd update -c reference && qmd embed -c reference)
 ```
 
-- Invoke `$graphify` in Codex or `/graphify` in Claude Code.
-- Keep this custom skill when upgrading the package.
-- Avoid the upstream assistant installers for this gated setup; they can add graph-first instructions or hooks.
-- Remove existing Graphify-specific `PreToolUse` entries from Claude settings if a previous installation added them.
-- Preserve unrelated hooks.
-- Keep settings as valid JSON; JSON does not support comments.
-- Remove conflicting Graphify graph-first blocks from project instruction files if a previous installation added them.
+- Keep the [QMD MCP settings](README.md#reference) for reference searches.
+- Use the CLI from the indicated directory for local indexes.
+- Check the index path with `qmd status` when a collection is missing.
 
-## Index and query
+## Private review history
 
-- Run `index-code` from the intended repository root.
-- The helper calls `graphify extract . --code-only`.
-- The verified CLI does not use the proposed `graphify index .` command.
-- Code-only extraction skips semantic document/media processing.
-- Graphify writes `graphify-out/graph.json` under the indexed directory.
-- Refresh the index after source changes before relying on impact analysis.
+- Keep the private QMD database outside `~/reviews`.
+- Index all Markdown under `~/reviews`, including root-level files and nested directories.
+- QMD skips blank files until they contain text.
+- For a summary-only collection in the directory below, change its pattern to `**/*.md` in `.qmd/index.yml` before refreshing.
 
-```bash
-index-code
-graphify query "Which callers depend on ChangedSymbol?" --budget 2000
-graphify explain "ChangedSymbol"
-graphify affected "ChangedSymbol" --depth 2 --relation calls
+```sh
+(
+  set -e
+  umask 077
+  mkdir -p "$HOME/agents/.review-search"
+  cd "$HOME/agents/.review-search"
+  export QMD_CONFIG_DIR="$PWD"
+  qmd init
+  qmd collection add "$HOME/reviews" --name reviews --mask '**/*.md'
+)
 ```
 
-## Review usage
+- Check that the collection includes both `review.md` and `<full ID>.md` files.
+- Refresh before searching.
 
-- Request `/acs-review with KG-enhanced cross-module impact analysis` to combine the existing review method with the gated graph workflow.
-- Request an ontology-enhanced review to compare documented domain invariants with implementation paths.
-- Supply or locate domain definitions; extracted call relationships do not define a business ontology.
-- Keep ordinary `/acs-review` graph-free unless graph analysis is explicitly requested.
-- Use current source and tests as finding evidence.
-- Treat missing graph edges as coverage gaps.
-- The shared review method links the graph workflow at its caller-tracing stage.
-
-## Verification
-
-```bash
-"$HOME/.local/bin/graphify" --version
-"$HOME/.local/bin/graphify" --help
-test -f "$HOME/.agents/skills/graphify/SKILL.md"
-test -f "$HOME/.claude/skills/graphify/SKILL.md"
+```sh
+(
+  cd "$HOME/agents/.review-search" &&
+  QMD_CONFIG_DIR="$PWD" qmd update -c reviews &&
+  qmd collection list &&
+  qmd search 'duplicate retry' -c reviews -n 5 --line-numbers
+)
 ```
 
-- Smoke-test indexing and querying in a disposable repository before indexing a large workspace.
-- Verify that a local edit leaves the graph untouched.
-- Verify that an explicit impact-analysis request queries the graph and checks source evidence.
+- Follow [Bugs like this one](review/QMD_BUGS.md) to verify individual claims.
+- Run `(cd "$HOME/agents/.review-search" && qmd embed -c reviews)` for semantic search after updates.
+- Keep using keyword search if the model cannot start.
+- Keep the reviewer KG for user decisions, supersession history and service contracts.
 
-## Sources
+## Upgrade the Graphify setup
 
-- [Graphify installation](https://docs.graphify.com/open-source/installation).
-- [Graphify CLI reference](https://docs.graphify.com/open-source/configuration/cli).
-- [Codex skill discovery](https://learn.chatgpt.com/docs/build-skills).
+- Keep the existing `graphify` skill name for Codex and Claude Code.
+- Review local edits before updating installed copies.
+- Run from `~/agents` to update the helper, skill and local skill router.
+
+```sh
+(
+  set -e
+  cd "$HOME/agents"
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 bin/index-code "$HOME/.local/bin/index-code"
+  for root in "$HOME/.codex/skills" "$HOME/.claude/skills"; do
+    mkdir -p "$root/graphify/references" "$root/local-agent-skills"
+    install -m 644 skills/graphify/SKILL.md "$root/graphify/SKILL.md"
+    install -m 644 skills/graphify/references/review.md "$root/graphify/references/review.md"
+    install -m 644 skills/SKILL.md "$root/local-agent-skills/SKILL.md"
+  done
+)
+```
+
+- Substitute `~/.agents/skills` for `~/.codex/skills` if that is your Codex discovery directory.
+- Restart the clients to reload installed skills.
+- Use `$graphify` in Codex or `/graphify` in Claude Code.
+- Leave existing Graphify data intact.
+- The updated workflow requires no Graphify executable.
+
+## Check a code index
+
+- Run at the target Git root.
+- Inspect the file mask in [index-code](bin/index-code) before indexing sensitive checkouts.
+- Replace `ChangedSymbol` with a real symbol.
+
+```sh
+~/agents/bin/index-code
+qmd collection show code
+qmd search 'ChangedSymbol' -c code --line-numbers
+```
+
+- Rerun the helper after source changes.
+- Inspect the returned files to confirm callers and dependencies.
+- See [the QMD code workflow](skills/graphify/SKILL.md) for impact analysis.
