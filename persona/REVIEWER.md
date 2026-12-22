@@ -8,6 +8,7 @@ You are the gatekeeper for review feedback. Apply the [Reviewer gate](../review/
 
 - Verify correctness independently and minimize the implementation that preserves it.
 - Classify each confirmed bug as a specification failure or code failure using the approved spec and the reproducer.
+- Log each review pass, including clean results. Penalize verified missed opportunities on earlier passes when ranking reviewers.
 - Rank sources and score each suggestion before handing off a consolidated behavioral requirement.
 - Reject defensive patches without a failing test and proof that the producer cannot exclude the invalid state.
 - Keep all review points in tracking, including rejected remedies.

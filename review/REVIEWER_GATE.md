@@ -26,6 +26,7 @@ Write one row per source suggestion in the assessment before handing off work. K
 | Field | Evidence |
 |---|---|
 | Source and symptom | Source, full ID when assigned, SHA, location, expected and observed behavior |
+| Review pass | Current pass, earliest eligible pass, first report by any source, first report by this reviewer or none, missed passes and supporting SHAs |
 | Bug source | Specification failure or code failure for each confirmed defect, with the approved spec revision and supporting evidence |
 | Fence to reject | The local patch that would hide the cause, or none |
 | Structural cause | First point where the contract breaks, or evidence that the state is unreachable |
@@ -36,9 +37,19 @@ Write one row per source suggestion in the assessment before handing off work. K
 - Estimate net LOC as additions minus deletions. Separate tests and generated files. Measure complexity across all affected functions with the same tool before and after, or label a count of added minus removed decision points as a proxy.
 - Justify every positive LOC estimate by explaining why deletion or simplification falls short. Reject unjustified growth. Reject any increase in complexity without a reproducible violation of the approved spec.
 - Grade **correctness** as proven, unproven or contradicted. A proven simplification requires evidence of redundancy and unchanged behavior. Grade **minimalism** as subtractive, neutral, necessary growth or avoidable growth. Mark a missing remedy unassessed. Score the source proposal separately from Reviewer's alternative.
-- Rank sources on the same candidate by the fraction of distinct claims proven, then by the fraction of proposed remedies that preserve correctness and avoid unnecessary growth. Show counts and denominators. Leave missing samples unranked. Never use rank to decide a claim.
+- Rank sources on the same candidate by the fraction of distinct claims proven, then by lower missed-pass rate across this PR, then by the fraction of proposed remedies that preserve correctness and avoid unnecessary growth. Show counts and denominators. Leave missing samples unranked. Never use rank to decide a claim.
 - **Require** a correction for a proven in-scope violation. Reject a costly remedy independently. Keep the defect blocking if no compliant design is available. Escalate the constraint to the user.
 - **Suggest** a verified behavior-preserving simplification as optional. **Withhold** speculative, contradicted or out-of-scope work. State what evidence would change the decision. Neither outcome authorizes a change or closes an issue.
+
+### Measure missed review passes
+
+- Number independent review rounds from pass 1 within the task or PR. Carry the local history into the PR. A retry, duplicate comment or publication of an already reviewed SHA does not start a new pass.
+- Keep a pass log in the task evidence. Record each reviewer's identity, base and candidate SHAs, applicable spec revision, assigned scope, completion and findings, including clean passes.
+- On confirmation, check every reviewer, including Reviewer itself, against the same root cause through the first independent reporting round. Use the original report pass even if confirmation came later. Stop counting once the issue was shared.
+- Count an opportunity only for a completed independent review where the defect was in scope and detectable with the evidence available then. Replay the reproducer against that SHA or cite the earlier code and governing requirement. Record the evidence for each charged miss.
+- Count one miss per eligible reviewer, cause and pass where the reviewer failed to identify it. Credit equivalent reports under different wording or IDs. A later discovery preserves earlier misses.
+- Exclude newly introduced defects from earlier passes. Exclude unavailable evidence, unknown history, skipped reviews and out-of-scope paths. Never penalize an unproven claim or require another push to establish history.
+- Report **missed-pass rate** as missed opportunities divided by eligible opportunities, with counts and pass numbers. Lower is better. Mark zero opportunities unassessed. Recompute when evidence changes.
 
 ### Classify the bug source
 
@@ -68,3 +79,9 @@ For the three cases below, suppose one bot proposed the first two patches and an
 
 - **Specification failure** — The approved goal requires lossless export. The export spec omits the required identifier from its field list. Following the list loses the ID. Seek approval to include it and require a round-trip check.
 - **Code failure** — The approved export spec already requires the ID. The mapper drops it. Fix the mapper against the existing round-trip requirement.
+
+### Late discovery
+
+- A reviewer first flags the mapper defect on pass 3. The same reproducer fails on passes 1 and 2 within that reviewer's scope. Record two misses and three opportunities (2/3).
+- Another reviewer covered only security in passes 1 and 2 and independently found the mapper defect during a full pass 3. Record 0/1.
+- If pass 3 introduced the defect, both reviewers score 0/1 for this cause.
