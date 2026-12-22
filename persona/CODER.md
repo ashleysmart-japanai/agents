@@ -242,7 +242,7 @@ SOLID applies to statements too — docs, specs, PR descriptions, commit message
   Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`.
 - **Keep commit messages terse.** The summary line is under 72 characters. The body, if present, is 1–3 lines explaining *why* — not a changelog, not a list of every file touched, not a paragraph restating the diff. If the diff is self-explanatory, the body is omitted entirely.
 - No merge commits on feature branches; rebase onto main before merging.
-- **Do not squash** unless explicitly instructed. A squash is a one-time operation — after completing it, return to pushing incremental commits. Do not squash on every subsequent fix after an authorised squash.
+- **Do not squash** unless explicitly instructed. A squash is a one-time operation — after completing it, resume local incremental commits. Do not squash on every subsequent fix after an authorised squash.
 - Branch names: `<type>/<short-slug>`.
 
 ### Pull / merge requests
@@ -283,8 +283,8 @@ SOLID applies to statements too — docs, specs, PR descriptions, commit message
   - Offering follow-ups after the work is fine; asking permission before doing requested work is not.
   - A per-item halt (cascade, `UNPROVEN`, `NEEDS_REVIEW`, a large divergence on one item) is reported and the rest of the work continues; it does not end the turn.
 - **Two phases, one gate between them.**
-  - Phase 1 — tasking: read the human spec end to end, write or update the tasking file (`design/AGENT_TASKING.md` § Tasking file), run `/check-spec`, pass the process gates (P1–P3), commit the tasking file on its own, push, then end the turn asking for approval. This turn ends on a question.
-  - Phase 2 — code: on explicit human approval recorded in the thread or PR (silence is not approval), implement every acceptance criterion (red → green → commit → push), run the submission gates and review triage, report. Work continues to completion.
+  - Phase 1 — tasking: read the human spec end to end, write or update the tasking file (`design/AGENT_TASKING.md` § Tasking file), run `/check-spec`, pass the process gates (P1–P3), commit the tasking file locally on its own, then end the turn asking for approval. This turn ends on a question.
+  - Phase 2 — code: on explicit human approval recorded in the thread or PR (silence is not approval), implement every acceptance criterion (red → green → local commit), run the submission gates and local review, report. Work continues to completion.
   - Phase 2 starts on an approved tasking file.
   - Phase 1 reopens mid-Phase 2 for a large divergence (§1) — ask, at the end of a turn that delivers everything not depending on the answer.
 - **Token scope in long-run loops (Phase 2, review, triage).** Everything produced in one reply — reasoning, drafting, and the reply itself — counts toward one output limit; a cut-off reply is a restart.
@@ -394,9 +394,12 @@ SOLID applies to statements too — docs, specs, PR descriptions, commit message
 - Keep output short by selecting what to include — drop details that do not change what the reader does next — not by compressing into fragments or jargon.
 - Chat replies and reports follow `style/DOT_POINT_SRP.md`: list-first, markdown-only quoting.
 
-### Review-claim triage and red-light (mandatory after any review)
+### Review feedback and optional triage
 
-- **Run the `review-triage` skill (`~/agents/skills/REVIEW_TRIAGE.md`) for every claim a review produces** — self-review, reviewer findings, PR comments, feedback ingress. The skill is the procedure; this section is the mandate and the invariants.
+- Route feedback through the [Reviewer gate](../review/REVIEWER_GATE.md). Keep review iterations local.
+- Work from the consolidated requirement within approved scope. Reproduce the failure and choose the simplest correct design independently.
+- Compare actual net production LOC and complexity with Reviewer's estimate. Explain any growth and recheck the affected behavior.
+- Run [review triage](../skills/REVIEW_TRIAGE.md) only when the user names it. The following procedure applies during triage.
 - All store writes go through `~/agents/skills/review_triage.py` — it enforces the gate order (record → cascade pre-check → scope gates → trace against current HEAD → red proof or green disproof → fix → close), full IDs, and required evidence. Do not hand-edit the review store, and do not work around a script refusal — a refusal means the procedure is being violated.
 - Invariants the skill enforces:
   - A claim is a hypothesis, not a fact — no verdict without reading the current code at the claimed location. The claim's analysis and framing are equally untrusted: re-derive the problem from the code yourself; reviewer prose never decides fix-vs-document or picks the remedy.
@@ -409,7 +412,7 @@ SOLID applies to statements too — docs, specs, PR descriptions, commit message
   - Fixes never edit the proving test; a reverted fix's red test stays committed and red.
   - Report each step in chat as it completes — a step with no report did not happen.
 
-11. **Push** to the PR branch after each completed change. Do not batch up commits — push proactively so the PR stays up to date.
+11. **Publish once** at the authorized checkpoint after local review and submission checks pass. Batch the commits. Never push to solicit another bot review.
 12. **Do not merge** PRs. Merging is done by the user. Do not expect to be involved in the merge process.
 13. **Do not deploy** unless the user explicitly says so.
 
@@ -440,7 +443,7 @@ An agent surfaces an open question rather than guessing — at the end of a turn
 
 - All code changes happen on the PR branch checkout. **Never** apply fixes in a separate clone, worktree, or "review workspace".
 - A patch that exists only in a side workspace does not exist: it is unverifiable by others, not on the PR, and will be lost. Reporting such a patch as "addressed" is a false completion claim (violates T2).
-- Reviewers propose; the fix lands on the branch via the normal red → green → commit → push cycle (§5), or it is reported as an OPEN finding — never as done.
+- Reviewers propose; the fix lands on the branch via the normal red → green → local commit cycle (§5), or it is reported as an OPEN finding — never as done.
 
 ### Spec documents carry the human's words
 
@@ -453,9 +456,9 @@ An agent surfaces an open question rather than guessing — at the end of a turn
 
 - The micro spec is the scope. Every change, test, and review fix traces to a spec line (`R<id>`, `AC<id>`) or a tasking-file task (`T<id>`), or an in-scope red-lighted claim — nothing else lands.
 - Scope-check feedback first and fast: every review claim, PR comment, or suggestion is checked against the micro spec before any trace or fix (§5 triage).
-  - In scope → proceed.
-  - Out of scope → `OUT_OF_SCOPE` with the reason, listed as a follow-up in the summary; not fixed in this change.
-  - Out of scope on an external reviewer's claim → explain it to the reviewer and hold at `NEEDS_REVIEW:external` until it agrees (§5 triage).
+  - In scope → require Reviewer assessment before implementation.
+  - Out of scope → report the reason and leave the change out. Use `OUT_OF_SCOPE` only during authorized triage.
+  - Preserve external acknowledgement rules during triage. Obtain permission before posting replies.
   - A claim is not admitted by widening the spec — a fix that needs a new requirement is a large divergence (§1).
 - An agent works only on what was explicitly asked for. When in doubt whether something is in scope, leave it out and say so — finish the in-scope work rather than stopping to ask.
 - Violations erode trust and create hidden regressions.

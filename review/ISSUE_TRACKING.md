@@ -32,7 +32,7 @@ Run this procedure during Stage 0, after reading existing review state:
 3. If the file has content:
    - Move `feedback.md` to `feedback.lock.md` (atomic swap to prevent concurrent writers from losing entries).
    - Touch `feedback.md` to create a new blank file (external writers can resume appending immediately).
-4. Read `feedback.lock.md`, triage each feedback point, and open or update review issues using the normal opening flow.
+4. Read `feedback.lock.md`, record each feedback point, and open or update review issues using the normal opening flow.
 5. Delete `feedback.lock.md` after all entries have been processed.
 
 ## Task file
@@ -60,7 +60,7 @@ When asked to provide a list of open `NEEDS_REVIEW` items, list `:reviewer`, `:c
 ### Coder obligations for OPEN issues
 
 - Before acting on any issue, read the full `<ID>.md` detail file. Do not decide, push back, or categorise based on the title alone.
-- If an issue is `OPEN`, the coder fixes it. No deferral.
+- Keep every unresolved issue visible. Assign fixes for confirmed in-scope defects through the [Reviewer gate](REVIEWER_GATE.md). An `OPEN` entry alone does not authorize edits.
 - The coder may push back by moving to `NEEDS_REVIEW:coder` only for valid engineering reasons:
   - The fix breaks prior fixes.
   - The fix will regress security.

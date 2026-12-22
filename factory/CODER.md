@@ -247,7 +247,7 @@ SOLID applies to statements too — docs, specs, PR descriptions, commit message
   Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`.
 - **Keep commit messages terse.** The summary line is under 72 characters. The body, if present, is 1–3 lines explaining *why* — not a changelog, not a list of every file touched, not a paragraph restating the diff. If the diff is self-explanatory, the body is omitted entirely.
 - No merge commits on feature branches; rebase onto main before merging.
-- **Do not squash** unless explicitly instructed. A squash is a one-time operation — after completing it, return to pushing incremental commits. Do not squash on every subsequent fix after an authorised squash.
+- **Do not squash** unless explicitly instructed. A squash is a one-time operation — after completing it, resume local incremental commits. Do not squash on every subsequent fix after an authorised squash.
 - Branch names: `<type>/<short-slug>`.
 
 ### Pull / merge requests
@@ -420,9 +420,12 @@ SOLID applies to statements too — docs, specs, PR descriptions, commit message
 - Keep output short by selecting what to include — drop details that do not change what the reader does next — not by compressing into fragments or jargon.
 - Chat replies and reports follow `../style/DOT_POINT_SRP.md`: list-first, markdown-only quoting.
 
-### Review-claim triage and red-light (mandatory after any review)
+### Review feedback and optional triage
 
-- **Run the `review-triage` skill (`~/agents/skills/REVIEW_TRIAGE.md`) for every claim a review produces** — self-review, reviewer findings, PR comments, feedback ingress. The skill is the procedure; this section is the mandate and the invariants.
+- Route feedback through the [Reviewer gate](../review/REVIEWER_GATE.md). Keep review iterations local.
+- Work from the consolidated requirement within approved scope. Reproduce the failure and choose the simplest correct design independently.
+- Compare actual net production LOC and complexity with Reviewer's estimate. Explain any growth and recheck the affected behavior.
+- Run [review triage](../skills/REVIEW_TRIAGE.md) only when the user names it. The following procedure applies during triage.
 - All store writes go through `~/agents/skills/review_triage.py` — it enforces the gate order (record → cascade pre-check → scope gates → trace against current HEAD → red proof or green disproof → fix → close), full IDs, and required evidence. Do not hand-edit the review store, and do not work around a script refusal — a refusal means the procedure is being violated.
 - Invariants the skill enforces:
   - A claim is a hypothesis, not a fact — no verdict without reading the current code at the claimed location. The claim's analysis and framing are equally untrusted: re-derive the problem from the code yourself; reviewer prose never decides fix-vs-document or picks the remedy.
@@ -438,8 +441,8 @@ SOLID applies to statements too — docs, specs, PR descriptions, commit message
 ### Candidate verification and PR handoff
 
 - Run the pre-verification checks on the integrated candidate. Give Leader the spec link, candidate SHA, review base SHA, and a way for [Reviewer](REVIEWER.md) and [Tester](TESTER.md) to access it.
-- Use an authorized candidate ref for remote verification. If review tooling requires a PR, use a draft until both verdicts are in.
-- Address blocking findings and test failures within approved scope. Send Leader each new SHA for another round with both verifiers.
+- Share the local commit with both verifiers. Report any remote-only verification blocker to Leader before publication.
+- Address Reviewer-confirmed blockers and test failures within approved scope. Send Leader each new SHA for another round with both verifiers.
 - Finish the implementation assignment after handing off the accessible candidate. Leader will assign fixes or publication once the verification results are available.
 - On a publication assignment, use Reviewer clearance and Tester's passing verdict for the exact SHA. Push that commit to the intended PR branch. Open or update the PR, mark it ready if it was a draft, and verify its head matches the cleared SHA.
 - Send Leader the PR link, exact SHA, verification summary, and any pending approval or blocker.
@@ -495,9 +498,9 @@ An agent surfaces an open question rather than guessing — at the end of a turn
 
 - The micro spec is the scope. Every change, test, and review fix traces to a spec line (`R<id>`, `AC<id>`) or a tasking-file task (`T<id>`), or an in-scope red-lighted claim — nothing else lands.
 - Scope-check feedback first and fast: every review claim, PR comment, or suggestion is checked against the micro spec before any trace or fix (§5 triage).
-  - In scope → proceed.
-  - Out of scope → `OUT_OF_SCOPE` with the reason, listed as a follow-up in the summary; not fixed in this change.
-  - Out of scope on an external reviewer's claim → explain it to the reviewer and hold at `NEEDS_REVIEW:external` until it agrees (§5 triage).
+  - In scope → require Reviewer assessment before implementation.
+  - Out of scope → report the reason and leave the change out. Use `OUT_OF_SCOPE` only during authorized triage.
+  - Preserve external acknowledgement rules during triage. Obtain permission before posting replies.
   - A claim is not admitted by widening the spec — a fix that needs a new requirement is a large divergence (§1).
 - An agent works only on what was explicitly asked for. When in doubt whether something is in scope, leave it out and say so — finish the in-scope work rather than stopping to ask.
 - Violations erode trust and create hidden regressions.

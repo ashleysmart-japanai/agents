@@ -4,6 +4,12 @@
 - Resolve the standalone files' references to shared guidance from this repository root. Resolve project-specific files from the project checkout.
 - Use the `factory/` personas and factory handoffs only when the user explicitly requests a factory run. Treat factory-specific references in shared guidance as applicable to those runs.
 
+# Review feedback
+
+- Route local and remote bot feedback through the [Reviewer gate](review/REVIEWER_GATE.md) before assigning changes.
+- Track every claim on read. Run review triage only when the user names it.
+- Keep review iterations local and push the verified commits together at the authorized checkpoint.
+
 # Multipart requests
 
 - Before acting on a multipart request, identify each requested action, deliverable, and question.

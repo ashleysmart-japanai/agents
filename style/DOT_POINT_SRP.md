@@ -35,7 +35,7 @@ Statements follow SOLID; the open/closed principle is where docs usually go wron
 Example:
 
 ```md
-- Push to the PR branch after each completed change.
+- Push the reviewed commits together at the approved checkpoint.
 - Do not merge PRs.
   - Merging is done by the user.
 ```

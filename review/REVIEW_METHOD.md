@@ -23,7 +23,7 @@ Every finding is expressed as one line. No prose adjectives — never say a find
 
 ### Status tokens
 
-- `OPEN` - must fix. No deferral. **A fix that is written but not yet verified is still `OPEN`** — do not upgrade to closed until verification evidence exists.
+- `OPEN` - unresolved. Require correction of confirmed in-scope defects. Tracking alone never authorizes implementation. **A fix that is written but not yet verified is still `OPEN`** — do not upgrade to closed until verification evidence exists.
 - `NEEDS_REVIEW:reviewer` - reviewer is uncertain about a finding and needs the user/human to decide.
 - `NEEDS_REVIEW:coder` - coder is pushing back on a finding with evidence that the fix is problematic.
 - `NEEDS_REVIEW:cascade` - the claim was caused by a prior review claim's fix (found by the cascade pre-check). Requires a `cascade-of:<full ID>` line naming the prior claim. **Agents must never fix a cascade item without the user's explicit approval** — the user decides: fix it, revert the prior fix, or rule otherwise.
@@ -286,6 +286,7 @@ A review is only complete when:
 - the review conclusions came from your own code review of the actual codebase
 - every finding is expressed in the finding grammar above, with a quick-ref location and verifiable evidence
 - no potential finding was silently dropped
+- [Reviewer](REVIEWER_GATE.md) assessed each suggestion, ranked sources and consolidated confirmed causes before handoff
 
 ### Store done criteria (when persisting to `review.md`)
 

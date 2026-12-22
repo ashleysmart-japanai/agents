@@ -1,11 +1,11 @@
 ---
 name: review-triage
-description: Slash command /review-triage. Mechanized review-claim triage per factory/CODER.md §5 — record claims, cascade/scope gates, red-light proof, gated fixes. All store writes go through review_triage.py; judgment gates run as narrow-goal subagents. Use after any review produces claims.
+description: Slash command /review-triage. Mechanized review-claim triage per factory/CODER.md §5 — record claims, cascade/scope gates, red-light proof, gated fixes. All store writes go through review_triage.py; judgment gates run as narrow-goal subagents. Run only when explicitly requested by the user.
 ---
 
 # Review Triage
 
-**This skill is the review-claim triage and red-light procedure.** `~/agents/factory/CODER.md` §5 mandates it after any review and states the invariants; the workflow below is the definition of the steps.
+**This skill is the review-claim triage and red-light procedure.** Apply the [Reviewer gate](../review/REVIEWER_GATE.md) before any fix, including doc and style edits. Preserve the evidence and approval requirements below. If a fix lacks clearance, report the blocker and continue independent claims.
 
 **All review-store writes go through the script.** Never hand-edit `review.md` or `<ID>.md` files during triage — the script enforces gate order, full IDs, required evidence, and store consistency:
 
