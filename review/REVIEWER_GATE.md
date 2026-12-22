@@ -27,6 +27,7 @@ Write one row per source suggestion in the assessment before handing off work. K
 |---|---|
 | Source and symptom | Source, full ID when assigned, SHA, location, expected and observed behavior |
 | Review pass | Current pass, earliest eligible pass, first report by any source, first report by this reviewer or none, missed passes and supporting SHAs |
+| Cascade | Parent and child full IDs when assigned, causal evidence, responsible recommendation, reviewer and point change |
 | Bug source | Specification failure or code failure for each confirmed defect, with the approved spec revision and supporting evidence |
 | Fence to reject | The local patch that would hide the cause, or none |
 | Structural cause | First point where the contract breaks, or evidence that the state is unreachable |
@@ -37,7 +38,7 @@ Write one row per source suggestion in the assessment before handing off work. K
 - Estimate net LOC as additions minus deletions. Separate tests and generated files. Measure complexity across all affected functions with the same tool before and after, or label a count of added minus removed decision points as a proxy.
 - Justify every positive LOC estimate by explaining why deletion or simplification falls short. Reject unjustified growth. Reject any increase in complexity without a reproducible violation of the approved spec.
 - Grade **correctness** as proven, unproven or contradicted. A proven simplification requires evidence of redundancy and unchanged behavior. Grade **minimalism** as subtractive, neutral, necessary growth or avoidable growth. Mark a missing remedy unassessed. Score the source proposal separately from Reviewer's alternative.
-- Rank sources on the same candidate by the fraction of distinct claims proven, then by lower missed-pass rate across this PR, then by the fraction of proposed remedies that preserve correctness and avoid unnecessary growth. Show counts and denominators. Leave missing samples unranked. Never use rank to decide a claim.
+- Rank sources on the same candidate by the fraction of distinct claims proven, then by lower missed-pass rate across this PR, then by higher cascade points, then by the fraction of proposed remedies that preserve correctness and avoid unnecessary growth. Show counts and denominators. Leave missing samples unranked. Never use rank to decide a claim.
 - **Require** a correction for a proven in-scope violation. Reject a costly remedy independently. Keep the defect blocking if no compliant design is available. Escalate the constraint to the user.
 - **Suggest** a verified behavior-preserving simplification as optional. **Withhold** speculative, contradicted or out-of-scope work. State what evidence would change the decision. Neither outcome authorizes a change or closes an issue.
 
@@ -50,6 +51,15 @@ Write one row per source suggestion in the assessment before handing off work. K
 - Count one miss per eligible reviewer, cause and pass where the reviewer failed to identify it. Credit equivalent reports under different wording or IDs. A later discovery preserves earlier misses.
 - Exclude newly introduced defects from earlier passes. Exclude unavailable evidence, unknown history, skipped reviews and out-of-scope paths. Never penalize an unproven claim or require another push to establish history.
 - Report **missed-pass rate** as missed opportunities divided by eligible opportunities, with counts and pass numbers. Lower is better. Mark zero opportunities unassessed. Recompute when evidence changes.
+
+### Penalize cascading claims
+
+- Start each reviewer at zero cascade points per PR, carrying forward local passes. Deduct one point for each distinct confirmed defect caused by that reviewer's adopted recommendation. Apply the same rule to Reviewer’s own directives.
+- Trace the child to the immediate parent claim and its fix. Cite the prior justification, recommendation, before and after SHAs and evidence that the fix introduced the failure. Shared lines or timing alone prove nothing.
+- Record the cascade even if the original claim was valid. Preserve its correctness grade. Charge the reviewer responsible for the harmful recommendation. Discovering the child carries no penalty.
+- If Coder independently introduced the fault, record the cause without charging the reviewer. Leave uncertain attribution pending. Recompute when evidence changes.
+- Count each child once per responsible reviewer across duplicate reports and passes. For longer chains, score each direct link once. Show the total and supporting IDs alongside missed passes.
+- Follow the [cascade rules](ISSUE_TRACKING.md). Scoring changes no tracker status. Preserve `cascade-of:<full ID>` during authorized triage. Obtain explicit user approval before red-lighting, fixing or closing a cascade.
 
 ### Classify the bug source
 
@@ -85,3 +95,8 @@ For the three cases below, suppose one bot proposed the first two patches and an
 - A reviewer first flags the mapper defect on pass 3. The same reproducer fails on passes 1 and 2 within that reviewer's scope. Record two misses and three opportunities (2/3).
 - Another reviewer covered only security in passes 1 and 2 and independently found the mapper defect during a full pass 3. Record 0/1.
 - If pass 3 introduced the defect, both reviewers score 0/1 for this cause.
+
+### Cascade attribution
+
+- Reviewer A recommends dropping duplicate rows by name. The adopted change loses distinct customers with the same name. Reviewer B reports the loss twice. Charge A −1 and B 0.
+- If B's subsequent recommendation causes a separate defect, charge B −1 for that link. A stays at −1.
