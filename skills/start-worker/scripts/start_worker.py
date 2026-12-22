@@ -19,12 +19,28 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--team", required=True, help="Team slug used in session names")
     parser.add_argument("--task-slug", help="Optional task slug used in session names")
-    parser.add_argument("--repo", required=True, type=Path, help="Main project checkout")
-    parser.add_argument("--todo", default="TODO.md", help="TODO path relative to the checkout")
-    parser.add_argument("--entry", default=[], action="append", help="Approved TODO entry, repeatable")
-    parser.add_argument("--role", required=True, choices=ROLES, action="append", help="Persona to launch, repeatable")
-    parser.add_argument("--resume", type=UUID, help="Reopen the specified existing worker Codex session")
-    parser.add_argument("--dry-run", action="store_true", help="Print commands without opening windows")
+    parser.add_argument(
+        "--repo", required=True, type=Path, help="Main project checkout"
+    )
+    parser.add_argument(
+        "--todo", default="TODO.md", help="TODO path relative to the checkout"
+    )
+    parser.add_argument(
+        "--entry", default=[], action="append", help="Approved TODO entry, repeatable"
+    )
+    parser.add_argument(
+        "--role",
+        required=True,
+        choices=ROLES,
+        action="append",
+        help="Persona to launch, repeatable",
+    )
+    parser.add_argument(
+        "--resume", type=UUID, help="Reopen the specified existing worker Codex session"
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Print commands without opening windows"
+    )
     args = parser.parse_args()
 
     if args.resume and len(set(args.role)) != 1:
@@ -32,12 +48,16 @@ def parse_args():
 
     for option, slug in (("--team", args.team), ("--task-slug", args.task_slug)):
         if slug is not None and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
-            parser.error(f"{option} must use lowercase letters, numbers, and single hyphens")
+            parser.error(
+                f"{option} must use lowercase letters, numbers, and single hyphens"
+            )
     args.repo = args.repo.expanduser().resolve()
     if not args.repo.is_dir():
         parser.error("--repo must identify an existing project directory")
     args.todo = (args.repo / args.todo).resolve()
-    if args.entry and (not args.todo.is_relative_to(args.repo) or not args.todo.is_file()):
+    if args.entry and (
+        not args.todo.is_relative_to(args.repo) or not args.todo.is_file()
+    ):
         parser.error("--todo must identify a file inside --repo")
     if any(not entry.strip() for entry in args.entry):
         parser.error("--entry must contain an approved TODO entry")
@@ -64,7 +84,9 @@ def initial_prompt(role, guide, args):
             f"Wait for {leader} to send the design brief. Deliver the served preview to Leader for Specer's approval handoff."
         )
     elif role == "coder":
-        instructions.append(f"Wait for {leader} to send the implementation assignment to this named session.")
+        instructions.append(
+            f"Wait for {leader} to send the implementation assignment to this named session."
+        )
     elif role == "reviewer":
         instructions.append(
             f"Wait for {leader} to send the spec link, review base SHA, and pinned candidate SHA before reviewing."
@@ -95,9 +117,22 @@ def window_command(role, args, codex):
         invocation = [codex, "--cd", str(args.repo), "--"]
     invocation.append(initial_prompt(role, guide, args))
     return [
-        "tmux", "new-window", "-d", "-P", "-F", "#{window_id}",
-        "-t", f"={args.team}-leader:", "-n", session_name(args, role),
-        "-c", str(args.repo), "/bin/bash", "-c", 'exec "$@"', "bash",
+        "tmux",
+        "new-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{window_id}",
+        "-t",
+        f"={args.team}-leader:",
+        "-n",
+        session_name(args, role),
+        "-c",
+        str(args.repo),
+        "/bin/bash",
+        "-c",
+        'exec "$@"',
+        "bash",
         *invocation,
     ]
 
@@ -111,7 +146,10 @@ def main():
 
     try:
         roles = list(dict.fromkeys(args.role))
-        windows = [(session_name(args, role), window_command(role, args, codex)) for role in roles]
+        windows = [
+            (session_name(args, role), window_command(role, args, codex))
+            for role in roles
+        ]
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
@@ -123,10 +161,14 @@ def main():
 
     listed = subprocess.run(
         ["tmux", "list-windows", "-t", f"={args.team}-leader", "-F", "#{window_name}"],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     if listed.returncode:
-        print(f"Could not find team session. Run factory/start.sh {args.team}. {listed.stderr.strip()}", file=sys.stderr)
+        print(
+            f"Could not find team session. Run factory/start.sh {args.team}. {listed.stderr.strip()}",
+            file=sys.stderr,
+        )
         return 2
     existing = set(listed.stdout.splitlines())
 
@@ -139,11 +181,22 @@ def main():
             opened = subprocess.run(command, check=True, capture_output=True, text=True)
             window_id = opened.stdout.strip()
             verified = subprocess.run(
-                ["tmux", "display-message", "-p", "-t", window_id, "#{session_name}:#{window_name}"],
-                check=True, capture_output=True, text=True,
+                [
+                    "tmux",
+                    "display-message",
+                    "-p",
+                    "-t",
+                    window_id,
+                    "#{session_name}:#{window_name}",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
             )
             if verified.stdout.strip() != f"{args.team}-leader:{title}":
-                raise ValueError("could not verify the worker in the requested team session")
+                raise ValueError(
+                    "could not verify the worker in the requested team session"
+                )
             print(f"Opened tmux window: {title}.", flush=True)
         except subprocess.CalledProcessError as error:
             print(f"Could not open {title}: {error.stderr.strip()}", file=sys.stderr)

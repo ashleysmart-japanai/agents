@@ -80,7 +80,9 @@ def drift_report(intended, actual):
 def ensure_clean(repo):
     untracked = git(repo, "ls-files", "--others", "--exclude-standard")
     if untracked:
-        raise Abort("untracked files present — refusing to rewrite history:\n" + untracked)
+        raise Abort(
+            "untracked files present — refusing to rewrite history:\n" + untracked
+        )
     stashes = git(repo, "stash", "list")
     if stashes:
         raise Abort("stashes present — refusing to rewrite history:\n" + stashes)
@@ -95,12 +97,20 @@ def derive_message(repo, base, explicit, message_file):
             return fh.read().strip()
     if explicit:
         return explicit
-    subjects = [s for s in git(repo, "log", "--reverse", "--format=%s", f"{base}..HEAD").splitlines() if s]
+    subjects = [
+        s
+        for s in git(
+            repo, "log", "--reverse", "--format=%s", f"{base}..HEAD"
+        ).splitlines()
+        if s
+    ]
     if not subjects:
         raise Abort("no commits found to squash")
     if len(subjects) == 1:
         return subjects[0]
-    return subjects[0] + "\n\nSquashed commits:\n" + "\n".join(f"- {s}" for s in subjects)
+    return (
+        subjects[0] + "\n\nSquashed commits:\n" + "\n".join(f"- {s}" for s in subjects)
+    )
 
 
 def recovery_location(gitdir, branch):
@@ -115,11 +125,15 @@ def find_intent(directory, prefix, resume):
     if resume:
         path = Path(os.path.abspath(resume))
         if path not in records:
-            raise Abort(f"recovery record does not match this checkout and branch: {path}")
+            raise Abort(
+                f"recovery record does not match this checkout and branch: {path}"
+            )
         return path
     if len(records) > 1:
         choices = "\n".join(f"  {path}" for path in records)
-        raise Abort(f"multiple recovery records found; use --resume with the record from your run:\n{choices}")
+        raise Abort(
+            f"multiple recovery records found; use --resume with the record from your run:\n{choices}"
+        )
     return next(iter(records), None)
 
 
@@ -141,7 +155,9 @@ def restore(repo, tip):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Squash a PR branch to one commit, then rebase it onto main. Safe by default.")
+    ap = argparse.ArgumentParser(
+        description="Squash a PR branch to one commit, then rebase it onto main. Safe by default."
+    )
     ap.add_argument("--repo", default=os.getcwd())
     ap.add_argument("--remote", default="origin")
     ap.add_argument("--main", default="main")
@@ -151,21 +167,35 @@ def main():
     ap.add_argument("--no-fetch", action="store_true")
     ap.add_argument("--push", action="store_true")
     ap.add_argument("--yes", action="store_true")
-    ap.add_argument("--resume", metavar="RECORD", help="resume using the printed recovery record")
+    ap.add_argument(
+        "--resume", metavar="RECORD", help="resume using the printed recovery record"
+    )
     args = ap.parse_args()
 
     repo = os.path.abspath(args.repo)
     main_ref = f"{args.remote}/{args.main}"
 
-    probe = subprocess.run(["git", "-C", repo, "rev-parse", "--absolute-git-dir"], text=True, capture_output=True)
+    probe = subprocess.run(
+        ["git", "-C", repo, "rev-parse", "--absolute-git-dir"],
+        text=True,
+        capture_output=True,
+    )
     if probe.returncode != 0:
         print(f"ERROR: {repo} is not a git repository", file=sys.stderr)
         return 2
     gitdir = probe.stdout.strip()
 
-    if os.path.isdir(os.path.join(gitdir, "rebase-merge")) or os.path.isdir(os.path.join(gitdir, "rebase-apply")):
-        print("a rebase is already in progress — resolve conflicts, `git add` them,", file=sys.stderr)
-        print(f"run `git -C {repo} rebase --continue`, then re-run this script.", file=sys.stderr)
+    if os.path.isdir(os.path.join(gitdir, "rebase-merge")) or os.path.isdir(
+        os.path.join(gitdir, "rebase-apply")
+    ):
+        print(
+            "a rebase is already in progress — resolve conflicts, `git add` them,",
+            file=sys.stderr,
+        )
+        print(
+            f"run `git -C {repo} rebase --continue`, then re-run this script.",
+            file=sys.stderr,
+        )
         return 2
 
     try:
@@ -175,7 +205,9 @@ def main():
         if not branch:
             raise Abort("detached HEAD — pass --branch")
         if branch == args.main:
-            raise Abort(f"refusing to run on '{args.main}' itself; check out the PR branch")
+            raise Abort(
+                f"refusing to run on '{args.main}' itself; check out the PR branch"
+            )
         if git(repo, "branch", "--show-current") != branch:
             git(repo, "checkout", branch)
 
@@ -186,7 +218,9 @@ def main():
 
         head = git(repo, "rev-parse", "HEAD")
         main_tip = git(repo, "rev-parse", main_ref)
-        squash_base = git(repo, "merge-base", main_ref, "HEAD")  # step 2: the "squash hash"
+        squash_base = git(
+            repo, "merge-base", main_ref, "HEAD"
+        )  # step 2: the "squash hash"
         count = int(git(repo, "rev-list", "--count", f"{squash_base}..HEAD"))
         if count == 0:
             raise Abort("no commits above the merge-base — nothing to squash")
@@ -194,9 +228,13 @@ def main():
         # Pre-squash record of the intended diff (files + per-file line counts).
         # If the branch is already a single commit and a record exists (conflict re-run), reuse it.
         if args.resume and count != 1:
-            raise Abort("--resume requires the branch to have one commit above its merge-base")
+            raise Abort(
+                "--resume requires the branch to have one commit above its merge-base"
+            )
         state_dir, prefix = recovery_location(gitdir, branch)
-        intent_path = find_intent(state_dir, prefix, args.resume) if count == 1 else None
+        intent_path = (
+            find_intent(state_dir, prefix, args.resume) if count == 1 else None
+        )
         if intent_path:
             with intent_path.open() as fh:
                 intent = json.load(fh)
@@ -210,14 +248,20 @@ def main():
         print("=" * 70)
         print(f"branch      : {branch}")
         print(f"{main_ref} tip : {main_tip}")
-        print(f"squash base : {squash_base}" + ("  (== main tip, no rebase needed)" if squash_base == main_tip else ""))
+        print(
+            f"squash base : {squash_base}"
+            + ("  (== main tip, no rebase needed)" if squash_base == main_tip else "")
+        )
         print(f"commits     : {count} to squash")
         print(f"files       : {len(intended)}")
         print(f"recovery    : git -C {repo} reset --hard {original_tip}")
         print("=" * 70)
 
         if not args.yes:
-            if input("proceed with squash + rebase? [y/N] ").strip().lower() not in ("y", "yes"):
+            if input("proceed with squash + rebase? [y/N] ").strip().lower() not in (
+                "y",
+                "yes",
+            ):
                 print("aborted by user — nothing changed")
                 return 0
 
@@ -251,8 +295,12 @@ def main():
                 failure = "not exactly 1 commit"
             if failure:
                 restore(repo, original_tip)
-                raise Abort(f"post-squash check failed ({failure}) — branch restored to {original_tip}")
-            print(f"[squash ok] {count} commits -> 1; tree, file list, and line counts match 100%")
+                raise Abort(
+                    f"post-squash check failed ({failure}) — branch restored to {original_tip}"
+                )
+            print(
+                f"[squash ok] {count} commits -> 1; tree, file list, and line counts match 100%"
+            )
 
         # --- step 4: rebase the single squashed commit onto the target tip ---
         if squash_base != main_tip:
@@ -260,30 +308,47 @@ def main():
             try:
                 git(repo, "rebase", "--onto", main_ref, squash_base)
             except Abort:
-                conflicted = git(repo, "diff", "--name-only", "--diff-filter=U", check=False)
-                print("\nCONFLICT — expected when main touched the same files. Rebase left in progress.")
-                print("conflicted files:\n" + "\n".join(f"  {f}" for f in conflicted.splitlines()))
+                conflicted = git(
+                    repo, "diff", "--name-only", "--diff-filter=U", check=False
+                )
+                print(
+                    "\nCONFLICT — expected when main touched the same files. Rebase left in progress."
+                )
+                print(
+                    "conflicted files:\n"
+                    + "\n".join(f"  {f}" for f in conflicted.splitlines())
+                )
                 print("\nnext steps:")
                 print(f"  1. resolve the conflicts, then `git -C {repo} add <files>`")
                 print(f"  2. git -C {repo} rebase --continue")
-                print("  3. re-run this script — it verifies the result, reports rebase-caused drift, and pushes")
-                print(f"to give up instead: git -C {repo} rebase --abort && git -C {repo} reset --hard {original_tip}")
+                print(
+                    "  3. re-run this script — it verifies the result, reports rebase-caused drift, and pushes"
+                )
+                print(
+                    f"to give up instead: git -C {repo} rebase --abort && git -C {repo} reset --hard {original_tip}"
+                )
                 return 3
 
         # --- post-rebase checks + drift report ---
         if git(repo, "merge-base", main_ref, "HEAD") != main_tip:
             restore(repo, original_tip)
-            raise Abort("merge-base did not advance to the main tip after rebase — branch restored")
+            raise Abort(
+                "merge-base did not advance to the main tip after rebase — branch restored"
+            )
         if git(repo, "rev-list", "--count", f"{main_ref}..HEAD") != "1":
             restore(repo, original_tip)
-            raise Abort("expected exactly 1 commit above main after rebase — branch restored")
+            raise Abort(
+                "expected exactly 1 commit above main after rebase — branch restored"
+            )
 
         drift = drift_report(intended, numstat(repo, main_ref, "HEAD"))
         if drift:
             print(f"\nfile/line changes caused by the rebase ({len(drift)} paths):")
             print("\n".join(drift))
         else:
-            print("\n[rebase ok] diff identical to the pre-squash record — the rebase changed nothing")
+            print(
+                "\n[rebase ok] diff identical to the pre-squash record — the rebase changed nothing"
+            )
 
         print()
         print(git(repo, "log", "--graph", "--oneline", "-n", "5"))
@@ -293,7 +358,9 @@ def main():
             print(f"\nstopped before push (safe default). To push: {push_cmd}")
             return 0
         if drift and not args.yes:
-            if input("push despite rebase-caused drift? [y/N] ").strip().lower() not in ("y", "yes"):
+            if input(
+                "push despite rebase-caused drift? [y/N] "
+            ).strip().lower() not in ("y", "yes"):
                 print(f"not pushed. When ready: {push_cmd}")
                 return 0
         print(f"\npushing: {push_cmd}")
