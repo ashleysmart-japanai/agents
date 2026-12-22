@@ -1,12 +1,19 @@
 #!/bin/sh
 set -eu
-if command -v graphify >/dev/null 2>&1; then
-    graphify_bin=$(command -v graphify)
-elif [ -x "$HOME/.local/bin/graphify" ]; then
-    graphify_bin="$HOME/.local/bin/graphify"
-else
-    echo 'Graphify is missing; follow install.md.' >&2
-    exit 1
+umask 077
+command -v qmd >/dev/null || { echo 'Install QMD per ~/agents/install.md' >&2; exit 1; }
+cd "$(git rev-parse --show-toplevel)"
+mask='**/*.{c,h,cc,cpp,hpp,cs,go,java,js,jsx,mjs,kt,php,py,rb,rs,scala,sql,swift,ts,tsx,vue}'
+if ! git check-ignore -q .qmd/index.sqlite; then
+    printf '\n/.qmd/\n' >> "$(git rev-parse --git-path info/exclude)"
 fi
-echo 'Generating a local code knowledge graph for the current directory...'
-exec "$graphify_bin" extract . --code-only
+qmd init
+if config=$(qmd collection show code 2>/dev/null); then
+    printf '%s\n' "$config" | sed -n 's/^ *Path: *//p' | grep -Fxq "$PWD" || {
+        echo 'Check the existing QMD code collection path before updating.' >&2
+        exit 1
+    }
+    qmd update -c code
+else
+    qmd collection add "$PWD" --name code --mask "$mask"
+fi

@@ -1,6 +1,6 @@
 # Security Principles
 
-Canonical index for security principles. These are **instructive** — how to build access control, data handling, and secrets right from the start. Consumed by `CODER.md` / `DESIGNER.md`.
+Canonical index for security principles. These are **instructive** — how to build access control, data handling, and secrets right from the start. Consumed by [CODER.md](../factory/CODER.md) / [ARCITECT.md](../factory/ARCITECT.md).
 
 The detective counterpart — how to *spot* violations of these in a diff — is `review/SECURITY_REVIEW.md`. Review docs reference these principles; they do not re-copy them.
 

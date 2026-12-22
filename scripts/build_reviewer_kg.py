@@ -8,22 +8,31 @@ Graphify-compatible graph.json so `graphify query|explain|path --graph` work on 
 Commands:
   build   parse every review store and reference doc, write the graph
   update  reparse only stores and reference docs whose files changed
-  match   rank prior findings and reference docs against a claim, file, or diff
+  kg_build     build a named service graph from steering and specs
+  kg_context   report which checkout and graphs a review will use
+  kg_lookup    retrieve the best three review and steering matches
+  match        rank prior findings, references, and optional service evidence
 """
 import argparse
 import hashlib
 import json
 import math
+import posixpath
 import re
+import subprocess
 import sys
+import tempfile
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 AGENTS_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REVIEWS = Path.home() / 'reviews'
 DEFAULT_REFERENCE = AGENTS_ROOT / 'reference'
 DEFAULT_OUT = Path.home() / 'agents-secret' / 'kg' / 'reviewer'
+DEFAULT_SERVICES = DEFAULT_OUT.parent
 DEFAULT_LOG_ROOT = Path.home() / 'review-kg'  # per-run debug logs of /kg-review
 REFERENCE_CATEGORIES = ['anti-patterns', 'design-principles', 'design-patterns', 'security-principles']
 SKIP_REFERENCE_NAMES = {'CHECKLIST.md', 'README.md', 'index.md'}
@@ -55,6 +64,9 @@ VECTOR_TERMS = 40
 STEERING_TOP_K = 3
 STEERING_MIN_SCORE = 0.2
 REFERENCE_VECTOR_TERMS = 150  # long guidance docs keep more terms
+SERVICE_HEADING = re.compile(r'^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$')
+MARKDOWN_LINK = re.compile(r'\[[^\]\n]+\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
+INLINE_CODE = re.compile(r'(?<!`)\x60([\w./@-]+)\x60(?!`)')
 
 # Outcome of a prior decision, from the status token.
 OUTCOMES = {
@@ -64,6 +76,7 @@ OUTCOMES = {
     'UNPROVEN': 'not-reproduced',
     'INVALIDATED_INGESTION_ERROR': 'invalid',
     'OBSOLETE': 'obsolete',
+    'INVALID': 'invalid',
     'DEFERRED': 'deferred',
 }
 
@@ -222,6 +235,7 @@ def parse_store(store):
             file=file_path, line=file_line,
             description=first(detail.get('description')),
             evidence=first(detail.get('evidence')),
+            disproof=first(detail.get('disproof')),
             fix=first(detail.get('fix')), fixed=first(detail.get('fixed')),
             justification=first(detail.get('justification')),
             reviewer_ack=first(detail.get('reviewer-ack')),
@@ -425,7 +439,7 @@ OUTCOME_VOCAB = tuple(sorted(set(OUTCOMES.values()) | {'undecided'}))
 CONFIDENCE_VOCAB = ('verified', 'hypothesis', 'reported')  # human-confirmed / agent-inferred / external claim
 CANONICAL_STATUS = re.compile(
     r'^(OPEN|NEEDS_REVIEW:(reviewer|coder|cascade|external)|DEFERRED|CLOSED verified:\d{4}-\d{2}-\d{2}'
-    r'|WILL_NOT_FIX|OUT_OF_SCOPE|UNPROVEN)$')
+    r'|WILL_NOT_FIX|OUT_OF_SCOPE|UNPROVEN|INVALID)$')
 ACCEPTED = {'fixed'}
 DECLINED = {'rejected', 'out-of-scope', 'not-reproduced', 'invalid'}
 CONFLICT_MIN_SCORE = 0.5
@@ -526,6 +540,251 @@ def load_graph(out):
     return json.loads(path.read_text())
 
 
+def checkout_repo(root):
+    """Return the owner/repo from the checkout's origin, without its host or credentials."""
+    result = subprocess.run(['git', '-C', str(root), 'config', '--get', 'remote.origin.url'],
+                            capture_output=True, text=True, check=False)
+    origin = result.stdout.strip()
+    path = urlsplit(origin).path if '://' in origin else origin.partition(':')[2]
+    return '/'.join(path.strip('/').removesuffix('.git').split('/')[-2:])
+
+
+def service_sections(text, title):
+    """Split on headings outside fenced code and keep the original line ranges."""
+    lines = text.splitlines()
+    start, heading, fence = 0, title, None
+    for i, line in enumerate(lines):
+        marker = re.match(r'^ {0,3}(\x60{3,}|~{3,})(.*)$', line)
+        if marker:
+            delimiter, tail = marker.groups()
+            if fence is None:
+                fence = delimiter
+            elif delimiter.startswith(fence) and not tail.strip():
+                fence = None
+            continue
+        match = SERVICE_HEADING.match(line) if fence is None else None
+        if match:
+            if i > start:
+                yield heading, start + 1, i, lines[start:i]
+            start, heading = i, match[1]
+    if len(lines) > start:
+        yield heading, start + 1, len(lines), lines[start:]
+
+
+def build_service_graph(root, service):
+    """Index the checkout's documentation and its explicit links to code and other docs."""
+    repo = checkout_repo(root)
+    repo_name = repo.rsplit('/', 1)[-1] or root.name
+    scope = re.compile(r'(?<![a-z0-9])' + re.escape(service) + r'(?![a-z0-9])', re.I)
+    sources = {
+        path.relative_to(root).as_posix(): path
+        for directory in ('steering', 'specs') if not (root / directory).is_symlink()
+        for path in (root / directory).rglob('*.md')
+        if path.is_file() and not path.is_symlink()
+        and (directory == 'steering' or re.search(r'(?:^|-)micro[-_]?spec$', path.stem, re.I))
+    }
+    if service.casefold() != repo_name.casefold():
+        sources = {path: source for path, source in sources.items() if scope.search(path)}
+    if not sources:
+        raise SystemExit(f'No steering or spec Markdown paths for {service} in {root}')
+    components = {path.name: path.name for path in root.iterdir()
+                  if path.is_dir() and not path.name.startswith('.') and path.name not in ('steering', 'specs')}
+    for group in ('apps', 'libs', 'packages', 'services'):
+        if (root / group).is_dir():
+            components.update({path.name: f'{group}/{path.name}' for path in (root / group).iterdir()
+                               if path.is_dir() and path.name not in components})
+    nodes, links, anchors, replacements = {}, {}, {}, []
+
+    def link(source, target, relation, line=None):
+        edge = dict(source=source, target=target, relation=relation, context=relation, confidence='EXTRACTED',
+                    confidence_score=1.0, weight=1.0, _origin='service_kg')
+        if line is not None:
+            edge['source_location'] = f'L{line}'
+        links.setdefault((source, target, relation), edge)
+
+    for path, source in sorted(sources.items()):
+        doc = f'doc:{path}'
+        title = source.stem.replace('-', ' ')
+        corpus = path.split('/', 1)[0]
+        nodes[doc] = dict(id=doc, label=title, kind=corpus, file_type='document', source_file=path)
+        for heading, start, end, lines in service_sections(source.read_text(encoding='utf-8'), title):
+            body = '\n'.join(lines).strip()
+            if not body:
+                continue
+            section = f'section:{path}:{start}'
+            location = f'L{start}-L{end}'
+            nodes[section] = dict(id=section, label=heading, kind='section', file_type='document',
+                                  source_file=path, source_location=location, line=start, end_line=end,
+                                  corpus=corpus, text=body)
+            if SERVICE_HEADING.match(lines[0]):
+                anchor = re.sub(r'[^\w -]', '', heading.lower()).replace(' ', '-')
+                key, suffix = anchor, 1
+                while (path, key) in anchors:
+                    key = f'{anchor}-{suffix}'
+                    suffix += 1
+                anchors[path, key] = section
+            link(section, doc, 'in_document')
+            for number, line in enumerate(lines, start):
+                for href in MARKDOWN_LINK.findall(line):
+                    if href.startswith('/') or '://' in href or ':' in href.split('/')[0]:
+                        continue
+                    relative, _, anchor = href.partition('#')
+                    dest = posixpath.normpath(posixpath.join(posixpath.dirname(path), unquote(relative))) if relative else path
+                    if dest in sources:
+                        link(section, f'doc:{dest}', 'references', number)
+                        if re.match(r'^\s*(?:[-*]\s+)?[*_]*supersedes[*_]*:', line, re.I):
+                            replacements.append((section if anchor else doc, dest, unquote(anchor), number))
+                for name in INLINE_CODE.findall(line):
+                    code = name.removeprefix('./').rstrip('/')
+                    if '/' not in code:
+                        code = components.get(code, '')
+                    if not code or code.split('/')[0] in ('specs', 'steering') or '..' in code.split('/'):
+                        continue
+                    target = root / code
+                    if not target.exists() or root not in target.resolve().parents:
+                        continue
+                    code_id = f'code:{code}'
+                    kind = 'component' if target.is_dir() else 'code_file'
+                    nodes.setdefault(code_id, dict(id=code_id, label=code, path=code, kind=kind, file_type='code'))
+                    link(section, code_id, 'mentions_code', number)
+    for newer, path, anchor, line in replacements:
+        older = anchors.get((path, anchor)) if anchor else f'doc:{path}'
+        if older is None:
+            raise SystemExit(f'Unresolved supersession target {path}#{anchor} at {nodes[newer]["source_file"]}:{line}')
+        link(newer, older, 'supersedes', line)
+        markers = nodes[older].setdefault('superseded_by', [])
+        if newer not in markers:
+            markers.append(newer)
+    head = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
+                          capture_output=True, text=True, check=False).stdout.strip()
+    return dict(directed=True, multigraph=True, nodes=list(nodes.values()), links=list(links.values()), hyperedges=[],
+                graph=dict(name='service_kg', service=service, repo=repo, root=str(root),
+                           head=head, documents=len(sources)))
+
+
+def service_graph_path(args):
+    name = args.service
+    if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]*', name):
+        raise SystemExit(f'Invalid service name: {name}')
+    return Path(args.service_dir).expanduser() / f'service-{name.casefold()}' / 'graph.json'
+
+
+def cmd_service_build(args):
+    output = service_graph_path(args)
+    if args.repo_root is None and Path.cwd() == AGENTS_ROOT and output.is_file():
+        args.repo_root = load_service_graph(output)['graph']['root']
+    root = Path(args.repo_root or '.').expanduser().resolve()
+    if not root.is_dir():
+        raise SystemExit(f'Invalid repository root: {root}')
+    graph = build_service_graph(root, args.service.casefold())
+    lint_service(graph)
+    output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=output.parent, delete=False) as handle:
+        temp = Path(handle.name)
+        try:
+            json.dump(graph, handle, ensure_ascii=False)
+            handle.close()
+            temp.replace(output)
+        finally:
+            temp.unlink(missing_ok=True)
+    print(json.dumps(dict(output=str(output), **graph['graph'], nodes=len(graph['nodes']), links=len(graph['links']))))
+
+
+def load_service_graph(path):
+    if not path.is_file():
+        raise SystemExit(f'No service KG at {path}; run kg_build for the service')
+    graph = json.loads(path.read_text(encoding='utf-8'))
+    if graph['graph']['name'] != 'service_kg':
+        raise SystemExit(f'Expected a service KG at {path}')
+    return graph
+
+
+def lint_service(graph):
+    nodes = {node['id']: node for node in graph['nodes']}
+    if len(nodes) != len(graph['nodes']):
+        raise SystemExit('Service KG has duplicate node IDs')
+    supersedes = defaultdict(set)
+    for edge in graph['links']:
+        source, target = edge['source'], edge['target']
+        if source not in nodes or target not in nodes:
+            raise SystemExit(f'Service KG has a dangling link: {source} -> {target}')
+        if edge['relation'] == 'supersedes':
+            supersedes[source].add(target)
+            if source not in nodes[target].get('superseded_by', []):
+                raise SystemExit(f'Missing superseded_by marker for {target}')
+    for node_id, node in nodes.items():
+        for newer in node.get('superseded_by', []):
+            if node_id not in supersedes.get(newer, ()):
+                raise SystemExit(f'Missing supersedes link for {node_id} -> {newer}')
+    try:
+        tuple(TopologicalSorter(supersedes).static_order())
+    except CycleError as error:
+        raise SystemExit(f'Service KG has a supersession cycle: {error.args[1]}') from None
+
+
+def kg_context(args, graph_path, metadata):
+    checkout = Path(args.repo_root or metadata['root']).expanduser().resolve()
+    if checkout != Path(metadata['root']):
+        raise SystemExit(f"{metadata['service']} uses {metadata['root']}; rebuild it for {checkout}")
+    review = Path(args.out).expanduser() / 'graph.json'
+    if not review.is_file():
+        raise SystemExit(f'No reviewer KG at {review}; run build')
+    return dict(service=metadata['service'], checkout=str(checkout), steering_kg=str(graph_path.resolve()),
+                steering_head=metadata.get('head', ''), review_kg=str(review.resolve()))
+
+
+def match_service(graph, query, files, repo, top):
+    metadata = graph['graph']
+    if repo and metadata['repo']:
+        checkout = metadata['repo'].casefold()
+        if repo.casefold() not in (checkout, checkout.rsplit('/', 1)[-1]):
+            raise SystemExit(f"Service graph is for {metadata['repo']}, but the review is for {repo}")
+    superseded = {edge['target'] for edge in graph['links'] if edge['relation'] == 'supersedes'}
+    sections = [node for node in graph['nodes']
+                if node['kind'] == 'section' and node['id'] not in superseded
+                and f"doc:{node['source_file']}" not in superseded]
+    code_hits = {}
+    for node in graph['nodes']:
+        if node['kind'] in ('component', 'code_file'):
+            weight = max((0.45 if file == node['path'] else 0.15
+                          for file in files if file == node['path'] or file.startswith(node['path'] + '/')), default=0)
+            if weight:
+                code_hits[node['id']] = weight
+    path_scores = defaultdict(float)
+    for edge in graph['links']:
+        if edge['relation'] == 'mentions_code' and edge['target'] in code_hits:
+            path_scores[edge['source']] = max(path_scores[edge['source']], code_hits[edge['target']])
+    if not sections:
+        return []
+    model = TfIdf([f"{s['source_file']} {s['label']} {s['label']} {s['text']}" for s in sections] + [''],
+                  [REFERENCE_VECTOR_TERMS] * (len(sections) + 1))
+    scores = model.scores(model.query(' '.join([query, *files])))
+    ranked = []
+    for index, section in enumerate(sections):
+        path_score = path_scores[section['id']]
+        score = scores.get(index, 0) + path_score
+        if score >= REFERENCE_MIN_SCORE:
+            ranked.append((score, index))
+    results = []
+    for score, index in sorted(ranked, key=lambda item: (-item[0], item[1]))[:top]:
+        section = sections[index]
+        results.append(dict(node=section['id'], corpus=section['corpus'], title=section['label'],
+                            path=section['source_file'], line=section['line'], end_line=section['end_line'],
+                            score=round(score, 3), excerpt=section['text'][:600]))
+    return results
+
+
+def lookup_hits(priors, service_hits, top):
+    """Interleave the independently ranked lists so both graphs can contribute."""
+    hits = []
+    for index in range(top):
+        if index < len(priors):
+            hits.append(dict(priors[index], graph='review'))
+        if index < len(service_hits):
+            hits.append(dict(service_hits[index], graph='steering'))
+    return hits[:top]
+
+
 def cmd_remember(args):
     out = Path(args.out).expanduser()
     graph = load_graph(out)
@@ -612,7 +871,7 @@ def lint(out, reviews):
 
 # --- Run log: why /kg-review did what it did --------------------------------------------------------
 
-LOG_KINDS = ('understanding', 'kept', 'dropped', 'prior_decision', 'reference', 'steering', 'prejudgement',
+LOG_KINDS = ('context', 'diagnosis', 'service', 'understanding', 'kept', 'dropped', 'prior_decision', 'reference', 'steering', 'prejudgement',
              'decision', 'proposal', 'user_response', 'ruling', 'applied', 'gap', 'note')
 EVENTS_FILE = 'events.jsonl'
 
@@ -649,7 +908,7 @@ def log_match(run, args, report):
                                         rulings=[c['id'] for c in r['rulings']], title=r['title'])
                                    for r in report['findings']],
                            steering=[dict(name=st['name'], store=st['store'], score=st['score']) for st in report['steering']],
-                           references=report['references'],
+                           references=report['references'], service=report.get('service'), lookup=report.get('lookup'),
                            match_file=f'{name}.match.json'))
 
 
@@ -695,6 +954,13 @@ def cmd_run_report(args):
                           f": {p['title'][:120]}" for p in d['priors']]
                 lines += [f"- steering {st['name']} ({st['store']}) score {st['score']}" for st in d['steering']]
                 lines += [f"- reference {r['title']} ({r['score']}) `{r['path']}`" for r in d['references']]
+                if d.get('service'):
+                    service = d['service']
+                    lines += [f"- service checkout: {service['root']} ({service['documents']} documents)"]
+                    lines += [f"- service {s['corpus']} {s['title']} ({s['score']}) "
+                              f"{s['path']}:{s['line']}" for s in service['matches']]
+                if d.get('lookup'):
+                    lines += ['- lookup selection: ' + ', '.join(hit['citation'] for hit in d['lookup']['matches'])]
                 lines.append('')
             else:
                 lines.append(f"### {event['kind']} ({event['at']})")
@@ -774,7 +1040,7 @@ def write_outputs(out, graph, cache):
     (out / 'graph.json').write_text(json.dumps(graph, ensure_ascii=False))
     (out / 'cache.json').write_text(json.dumps(cache, ensure_ascii=False))
     counts = Counter(n['kind'] for n in graph['nodes'])
-    relations = Counter(l['relation'] for l in graph['links'])
+    relations = Counter(link['relation'] for link in graph['links'])
     outcomes = Counter(n.get('outcome') for n in graph['nodes'] if n['kind'] == 'finding')
     lines = ['# Reviewer KG', '', f"- built: {graph['graph']['built_at']}",
              f"- stores: {graph['graph']['stores']}", f"- findings: {graph['graph']['findings']}",
@@ -935,15 +1201,19 @@ def stale_stores(graph_dir, reviews):
 
 
 def cmd_match(args):
+    if args.command == 'kg_lookup':
+        service_path = service_graph_path(args)
+        service_graph = load_service_graph(service_path)
+        context = kg_context(args, service_path, service_graph['graph'])
     graph = load_graph(Path(args.out).expanduser())
     nodes = {n['id']: n for n in graph['nodes']}
     findings = [n for n in graph['nodes'] if n['kind'] == 'finding'
                 or (n['kind'] == 'memory' and n['memory_kind'] in ('decision', 'supersede'))]
     refs = {n['id']: n for n in graph['nodes'] if n['kind'] == 'reference'}
     linked_refs = defaultdict(list)
-    for l in graph['links']:
-        if l['relation'] in ('exemplifies', 'cites') and l['target'] in refs:
-            linked_refs[l['source']].append((l['confidence_score'], refs[l['target']]['label'], refs[l['target']]['source_file']))
+    for link in graph['links']:
+        if link['relation'] in ('exemplifies', 'cites') and link['target'] in refs:
+            linked_refs[link['source']].append((link['confidence_score'], refs[link['target']]['label'], refs[link['target']]['source_file']))
     rulings_about = defaultdict(list)  # finding node -> memory entries recorded about it
     for n in graph['nodes']:
         if n['kind'] == 'memory' and n['memory_kind'] in ('decision', 'supersede'):
@@ -979,7 +1249,7 @@ def cmd_match(args):
     graph_hits = set()
     if claim is not None:
         # Steering the graph links to the claim is relevant whatever its wording score.
-        steered = {l['target'] for l in graph['links'] if l['relation'] == 'steered_by' and l['source'] == claim['id']}
+        steered = {link['target'] for link in graph['links'] if link['relation'] == 'steered_by' and link['source'] == claim['id']}
         for i, n in enumerate(findings):
             if n['id'] in steered:
                 scores[i] = scores.get(i, 0.0) + GRAPH_RETRIEVAL_BONUS
@@ -1024,7 +1294,8 @@ def cmd_match(args):
             severity=n.get('severity', ''), status=n.get('status', ''), outcome=n.get('outcome', ''),
             title=n.get('title', ''), file=f"{n['file']}:{n['line']}" if n.get('line') else n.get('file', ''),
             fix=n.get('fix', ''), fixed=n.get('fixed', ''), justification=n.get('justification', ''),
-            rationale=n.get('rationale', ''), confidence=n.get('confidence', ''), reviewer_ack=n.get('reviewer_ack', ''), pushback=n.get('pushback', ''),
+            rationale=n.get('rationale', ''), disproof=n.get('disproof', ''), confidence=n.get('confidence', ''),
+            reviewer_ack=n.get('reviewer_ack', ''), pushback=n.get('pushback', ''),
             reply=n.get('reply', ''), triage=n.get('triage', ''), scope=n.get('scope', ''), commit=n.get('commit', ''), thread=n.get('thread', ''),
             detail=f"{n.get('source_file', '')}{':' + n['source_location'] if n.get('kind') == 'memory' else ''}",
             superseded_by=n.get('superseded_by', []),
@@ -1047,8 +1318,36 @@ def cmd_match(args):
                   prejudgement=prejudge(results), findings=results, steering=steering_hits[:args.top],
                   references=[dict(score=round(s, 3), title=ref_list[i]['title'], category=ref_list[i]['category'],
                                    path=ref_list[i]['path']) for s, i in ref_ranked])
+    if args.command == 'kg_lookup':
+        service_matches = match_service(service_graph, query, files, claim.get('repo') if claim else args.repo, args.top)
+        report['service'] = dict(service_graph['graph'], matches=service_matches)
+        hits = lookup_hits(results, service_matches, args.top)
+        for hit in hits:
+            if hit['graph'] == 'steering':
+                hit['citation'] = f"{hit['path']}:{hit['line']}"
+            else:
+                hit['citation'] = f"{hit['store']}/{hit['id']}" if hit['store'] else hit['id']
+        report['lookup'] = dict(context, matches=hits)
     if args.log_run:
         log_match(Path(args.log_run).expanduser(), args, report)
+    if args.command == 'kg_lookup':
+        if args.format == 'json':
+            print(json.dumps(report['lookup'], indent=2, ensure_ascii=False))
+        else:
+            print('# KG lookup\n')
+            for hit in report['lookup']['matches']:
+                print(f"- [{hit['graph']}] {hit['citation']} — {hit['title']}")
+                if hit.get('current_decision'):
+                    for decision in hit['current_decision']:
+                        print(f"  Current decision {decision['id']} ({decision['outcome']}) — {decision['summary']}")
+                    continue
+                detail = (hit.get('excerpt') or hit.get('disproof') or hit.get('fixed')
+                          or hit.get('rationale') or hit.get('justification') or '')
+                if detail:
+                    print(f"  {' '.join(detail.split())[:400]}")
+            if not report['lookup']['matches']:
+                print('- No matching review decisions or service sections.')
+        return
     if args.format == 'json':
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return
@@ -1083,7 +1382,8 @@ def cmd_match(args):
         print(f"- retrieved by: {r['retrieved_by']}{' (same PR store)' if r['same_store'] else ''}")
         if r['also_in']:
             print(f"- also in: {', '.join(r['also_in'])}")
-        for key in ('fix', 'fixed', 'justification', 'rationale', 'reviewer_ack', 'pushback', 'reply', 'scope', 'commit', 'thread'):
+        for key in ('fix', 'fixed', 'disproof', 'justification', 'rationale', 'reviewer_ack', 'pushback', 'reply',
+                    'scope', 'commit', 'thread'):
             if r[key]:
                 print(f"- {key}: {' '.join(r[key].split())[:400]}")
         for c in r['rulings']:
@@ -1105,15 +1405,7 @@ def cmd_match(args):
         print(f"- {ref['title']} [{ref['category']}] ({ref['score']}) `{ref['path']}`")
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--reviews', default=str(DEFAULT_REVIEWS), help='review store root (default ~/reviews)')
-    parser.add_argument('--reference', default=str(DEFAULT_REFERENCE), help='reference doc root (default <repo>/reference)')
-    parser.add_argument('--out', default=str(DEFAULT_OUT), help='graph output dir (default ~/agents-secret/kg/reviewer)')
-    sub = parser.add_subparsers(dest='command', required=True)
-    sub.add_parser('build', help='full rebuild')
-    sub.add_parser('update', help='incremental rebuild from cache')
-    match = sub.add_parser('match', help='rank prior findings and references')
+def add_match_args(match):
     match.add_argument('--text', help='claim or finding text')
     match.add_argument('--finding', help='claim under review (store/ID, full ID, or node); excluded from its own matches')
     match.add_argument('--graphify', help='graphify query output (file or -); rank only the nodes it retrieved')
@@ -1127,6 +1419,29 @@ def main(argv=None):
     match.add_argument('--top-refs', type=int, default=3)
     match.add_argument('--min-score', type=float, default=0.15)
     match.add_argument('--format', choices=['md', 'json'], default='md')
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--reviews', default=str(DEFAULT_REVIEWS), help='review store root (default ~/reviews)')
+    parser.add_argument('--reference', default=str(DEFAULT_REFERENCE), help='reference doc root (default <repo>/reference)')
+    parser.add_argument('--out', default=str(DEFAULT_OUT), help='graph output dir (default ~/agents-secret/kg/reviewer)')
+    parser.add_argument('--service-dir', default=str(DEFAULT_SERVICES), help='private parent directory for service-<name> graphs')
+    sub = parser.add_subparsers(dest='command', required=True)
+    sub.add_parser('build', help='full rebuild')
+    sub.add_parser('update', help='incremental rebuild from cache')
+    named_build = sub.add_parser('kg_build', help='build or refresh the named service KG')
+    context = sub.add_parser('kg_context', help='confirm the checkout and graph paths before a review')
+    service_lint = sub.add_parser('kg_lint', help='check links and supersession in a named service KG')
+    lookup = sub.add_parser('kg_lookup', help='return the top matches from the review and named service graphs')
+    for command in (named_build, context, lookup, service_lint):
+        command.add_argument('service', help='service name, such as ontology')
+    for command in (named_build, context, lookup):
+        command.add_argument('--repo-root', help='checkout path (required to target a different checkout)')
+    match = sub.add_parser('match', help='rank prior findings and references')
+    for command in (match, lookup):
+        add_match_args(command)
+    lookup.set_defaults(top=3)
     remember = sub.add_parser('remember', help='append a decision, supersede, or note to memory (never rewrites)')
     remember.add_argument('--kind', choices=MEMORY_KINDS, default='decision')
     remember.add_argument('--about', action='append', help='node, store/ID, or finding ID this concerns (repeatable)')
@@ -1158,8 +1473,17 @@ def main(argv=None):
     lint_cmd.add_argument('--format', choices=['md', 'json'], default='md')
     lint_cmd.add_argument('--limit', type=int, default=10, help='messages shown per check')
     args = parser.parse_args(argv)
-    if args.command == 'match':
+    if args.command in ('match', 'kg_lookup'):
         cmd_match(args)
+    elif args.command == 'kg_context':
+        path = service_graph_path(args)
+        print(json.dumps(kg_context(args, path, load_service_graph(path)['graph']), indent=2))
+    elif args.command == 'kg_build':
+        cmd_service_build(args)
+    elif args.command == 'kg_lint':
+        path = service_graph_path(args)
+        lint_service(load_service_graph(path))
+        print(f'Service KG consistent: {path}')
     elif args.command == 'remember':
         cmd_remember(args)
     elif args.command == 'lint':

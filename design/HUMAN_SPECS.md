@@ -27,6 +27,8 @@ The human spec convention the agent expects, reads, and checks. The scaffold is 
   - A spec that cannot answer them is a draft.
 - Answers, before review: who the user is, what problem this solves, how success is measured.
 - Requirements describe outputs and outcomes from the user's perspective, not the implementation.
+- When architectural invariants apply, add a `- **Non-Negotiable Invariants:**` bullet before `## Problem` and link the applicable `INV-<n>` IDs to their canonical rules and checks in the project instructions.
+- For a new or substantially changed end-to-end workflow, state the observable result of the walking skeleton in `## Verification`.
 - States what is required, never how to do the job — the approach, the alternatives and why not those, and the task list are the agent's, in `agent_tasking.md`.
 - Statements follow SOLID, open/closed in particular: what this change adds or does, not the module's inventory (`~/agents/style/DOT_POINT_SRP.md` § SOLID statements).
 - Code references are quick-ref (`~/agents/style/QUICK_REF.md`).
@@ -51,9 +53,31 @@ The human spec convention the agent expects, reads, and checks. The scaffold is 
 
 - How the job is done is not the spec's business — the approach and the task list are the agent's, in `agent_tasking.md` (`AGENT_TASKING.md` § Implementation approach, § Implementation tasks).
 
+## Requirements and acceptance by unit
+
+- For changes to architectural units, give each `R<n>` exactly one owning unit. Use the unit name from the architecture contract.
+- Add a `Unit:` dot point below the requirement. Add an `Interface:` dot point referencing the named boundary when the change adds, changes, or uses an interface between units.
+- State the behavior the unit promises at that boundary, including applicable outputs and errors. Keep the full interface definition in `ARCHITECTURE.md`.
+- Give each `AC<n>` one owning unit through the `R<n>` IDs it cites. A criterion may cite multiple requirements owned by the same unit.
+- Split a change spanning multiple units into separate requirements and criteria. Give the interface provider and each consumer that needs to change their own requirements. Put checks that exercise their connection in `## Verification`.
+
+```markdown
+## Requirements
+- [ ] **R1 — Return proof status:** Return the supported proof status or a typed error.
+  - Unit: Proof service
+  - Interface: `ProofService.prove`
+- [ ] **R2 — Return proof status to the caller:** Include the service's proof status in the response.
+  - Unit: Proof controller
+  - Interface: `ProofService.prove`
+
+## Acceptance Criteria
+- [ ] AC1: R1 returns a typed error when the proof cannot be completed.
+- [ ] AC2: R2 responds with the status returned by the service.
+```
+
 ## Authorship
 
-- The human owns the content; the agent may hold the pen on approval — the `task.md` contract (`~/agents/review/TASK_FILE.md`, `AGENT_TASKING.md` § Authorship).
+- The human owns the content. [Specer](../factory/SPECER.md) drafts it with the human and writes it on approval under the [task file contract](../review/TASK_FILE.md).
 - A gap or conflict in the spec → the agent asks; the human supplies the words.
 - A spec is reviewed when someone other than the author has read it end to end and replied in the thread. Silence is not approval.
 

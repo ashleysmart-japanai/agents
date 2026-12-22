@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""review_triage.py — mechanized review-claim triage per ~/agents/CODER.md §5 and ~/agents/review/ISSUE_TRACKING.md.
+"""review_triage.py — mechanized review-claim triage per ~/agents/factory/CODER.md §5 and ~/agents/review/ISSUE_TRACKING.md.
 
 All review-store writes during triage go through this script. It enforces:
   - full IDs (<prefix><n>.<SID>, 22-char base62 UUID SID) — no bare short IDs
@@ -369,7 +369,7 @@ def cmd_trace(store, args, repo):
         print(f"{fid} trace:possible — proceed to red-light")
     elif args.impossible:
         if not args.evidence:
-            die("--impossible requires --evidence: current-HEAD code-snip quotes (types, guards, constraints) showing the defect cannot manifest")
+            die("--impossible requires --evidence: repo:hash:path:line at HEAD and constraint showing the defect cannot manifest")
         store.set_detail_field(fid, "trace", "impossible")
         store.set_status(fid, "OPEN", False, ["trace-evidence:", "```evidence", args.evidence, "```"])
         store.append_log(fid, "OPEN", "-", "trace: defect impossible on current HEAD; green disproof test required")
@@ -379,7 +379,7 @@ def cmd_trace(store, args, repo):
         if not re.match(r"^[0-9a-f]{7,40}$", sha):
             die("--already-fixed must be a commit sha")
         if not args.evidence:
-            die("--already-fixed requires --evidence: current-HEAD code-snip quotes showing the fix in place")
+            die("--already-fixed requires --evidence: repo:hash:path:line at HEAD and observed fix")
         if repo:
             r = subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", sha, "HEAD"], capture_output=True)
             if r.returncode != 0:
@@ -426,7 +426,7 @@ def cmd_redlight(store, args, repo):
     if repo:
         r = subprocess.run(["git", "-C", repo, "cat-file", "-t", args.sha], capture_output=True, text=True)
         if r.stdout.strip() != "commit":
-            die(f"sha {args.sha} not found in {repo} — the red test must be COMMITTED (CODER.md: committed red)", 1)
+            die(f"sha {args.sha} not found in {repo} — the red test must be COMMITTED (factory/CODER.md: committed red)", 1)
         test_file = args.test.split(":")[0]
         r = subprocess.run(["git", "-C", repo, "show", "--name-only", "--format=", args.sha], capture_output=True, text=True)
         if test_file not in r.stdout:
@@ -444,7 +444,7 @@ def cmd_unproven(store, args):
     if t == "passed-docs":
         die(f"{fid} is a doc-claim / style-claim: no test is owed, so UNPROVEN does not apply. Verify the claim against the current artifact, fix, and close — or needs-review if the fix changes settled design direction.", 1)
     if not args.probe or not args.output:
-        die("unproven requires --probe (test code/path) and --output (its passing output)")
+        die("unproven requires --probe (repo:hash:path:line or reproduction steps) and --output (its passing output)")
     store.set_status(fid, "UNPROVEN", False,
                      ["probe:", "```evidence", args.probe, "```", "probe-output:", "```evidence", args.output, "```"])
     store.append_log(fid, "UNPROVEN", "-", "could not red-light; awaiting human decision")
@@ -460,12 +460,28 @@ def cmd_needs_review(store, args):
     print(f"{fid} -> NEEDS_REVIEW:coder")
 
 
+def cmd_invalidate(store, args):
+    """Record a conclusive diagnosis through the regular review-store writer."""
+    fid = require_id(args.id)
+    status = store.detail_field(fid, "status")
+    if status not in ("OPEN", "UNPROVEN", "NEEDS_REVIEW:reviewer", "NEEDS_REVIEW:coder"):
+        die(f"cannot invalidate {fid} from {status}", 1)
+    evidence, why = args.evidence.strip(), args.why.strip()
+    if not evidence or not why or len(evidence.splitlines()) != 1 or len(why.splitlines()) != 1:
+        die("invalidate needs single-line evidence and an explanation of why it disproves the claim")
+    cmd_check(store, args)
+    record = f"disproof:{today()} - {evidence} - {why}"
+    if resolve(store, fid, "INVALID", [record], evidence, why):
+        print(f"{fid} -> INVALID")
+    cmd_check(store, args)
+
+
 def cmd_close(store, args, repo):
     fid = require_id(args.id)
     triage = require_triage_done(store, fid, "close")
     red = store.detail_field(fid, "redlight") or "pending"
     if red == "pending":
-        die(f"cannot close {fid}: no red-light recorded. A claim with no committed red test cannot be CLOSED (CODER.md §5).", 1)
+        die(f"cannot close {fid}: no red-light recorded. A claim with no committed red test cannot be CLOSED (factory/CODER.md §5).", 1)
     if triage == "passed" and red == "n/a-docs":
         die(f"cannot close {fid}: redlight:n/a-docs is only valid for doc-claim / style-claim triage", 1)
     if not re.match(r"^[0-9a-f]{7,40}$", args.fix_sha):
@@ -575,6 +591,9 @@ def cmd_check(store, args):
             problems.append(f"{fid}: NEEDS_REVIEW:cascade without cascade-of:")
         if v["status"] == "OUT_OF_SCOPE" and not store.detail_field(fid, "scope"):
             problems.append(f"{fid}: OUT_OF_SCOPE without scope:")
+        if (v["status"] == "INVALID" or store.detail_field(fid, "proposed") == "INVALID") \
+                and not store.detail_field(fid, "disproof"):
+            problems.append(f"{fid}: INVALID without disproof:")
         if v["status"] == "NEEDS_REVIEW:external" and (store.detail_field(fid, "proposed") or "none") == "none":
             problems.append(f"{fid}: NEEDS_REVIEW:external without proposed:")
         if not not_closed and store.detail_field(fid, "source") == "external" and v["status"] != "WILL_NOT_FIX" \
@@ -651,6 +670,11 @@ def main():
     p.add_argument("id")
     p.add_argument("--why", required=True)
 
+    p = sub.add_parser("invalidate", help="record a claim disproved by kg_review")
+    p.add_argument("id")
+    p.add_argument("--evidence", required=True, help="current-checkout disproof citation")
+    p.add_argument("--why", required=True, help="why this evidence rules out the claimed behavior")
+
     p = sub.add_parser("close")
     p.add_argument("id")
     p.add_argument("--fix-sha", required=True)
@@ -702,6 +726,8 @@ def main():
         cmd_unproven(store, args)
     elif args.cmd == "needs-review":
         cmd_needs_review(store, args)
+    elif args.cmd == "invalidate":
+        cmd_invalidate(store, args)
     elif args.cmd == "close":
         cmd_close(store, args, args.repo)
     elif args.cmd == "reopen":

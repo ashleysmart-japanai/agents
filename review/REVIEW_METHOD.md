@@ -19,7 +19,7 @@ Every finding is expressed as one line. No prose adjectives — never say a find
 - `[ ]` for a not-closed finding, `[x]` for a closed one.
 - `<title>` is a short label with the location key(s) in backticks. Full detail is not needed to communicate the finding.
 - `<location>` is a quick-ref (`~/agents/style/QUICK_REF.md`); its chat exception covers the in-chat form.
-- `<ID>.md` carries the evidence as a code-snip (`~/agents/style/CODE_SNIP.md`).
+- Record [evidence](ISSUE_TRACKING.md#evidence) in `<ID>.md`.
 
 ### Status tokens
 
@@ -33,8 +33,9 @@ Every finding is expressed as one line. No prose adjectives — never say a find
 - `WILL_NOT_FIX` - user has decided the issue is invalid, out of scope, or should be ignored. Human-only — agents must never set this state.
 - `OUT_OF_SCOPE` - the claim failed a triage gate in the coder's review-claim procedure (micro-spec scope, `steering.md` design, or scope-creep beyond the branch's changed files). Coder-set only via that procedure; requires a `scope:<micro-spec|steering|scope-creep> - <reason>` line in the detail file. The user may reopen.
 - `UNPROVEN` - the coder attempted to red-light the claim and could not make a test fail from it. Requires the attempted probe and its passing output in the detail file. Awaits a human/reviewer decision: better evidence reopens it to `OPEN`, or the user closes it `WILL_NOT_FIX`.
+- `INVALID` - KG review conclusively disproved the claim against the current checkout. Requires a `disproof:` citation and an explanation. External claims require the recorded reviewer acknowledgement before closing.
 
-Not-closed = `OPEN`, `NEEDS_REVIEW:reviewer`, `NEEDS_REVIEW:coder`, `NEEDS_REVIEW:cascade`, `NEEDS_REVIEW:external`, `DEFERRED`, `UNPROVEN`. Closed = `CLOSED verified:<yyyy-mm-dd>`, `WILL_NOT_FIX`, `OUT_OF_SCOPE`.
+Not-closed = `OPEN`, `NEEDS_REVIEW:reviewer`, `NEEDS_REVIEW:coder`, `NEEDS_REVIEW:cascade`, `NEEDS_REVIEW:external`, `DEFERRED`, `UNPROVEN`. Closed = `CLOSED verified:<yyyy-mm-dd>`, `WILL_NOT_FIX`, `OUT_OF_SCOPE`, `INVALID`.
 
 ### Severity
 
@@ -106,10 +107,10 @@ Before making claims or editing the persisted review file:
    - Are types correct (`any` usage, missing generics, wrong shapes)?
    - Are values passed correctly between layers (endpoint -> service -> data layer)?
    - **Trace callers**: who calls the changed function? Do upstream preconditions contradict the new logic?
-   - **Requested graph analysis**: for explicit KG/ontology-enhanced review or cross-module impact analysis, load [the gated Graphify skill](../skills/graphify/SKILL.md) and its review reference; ordinary reviews do not activate it.
+   - **Requested graph analysis**: for explicit KG/ontology-enhanced review or cross-module impact analysis, load [the QMD code lookup skill](../skills/graphify/SKILL.md) and its review reference; ordinary reviews do not activate it.
    - **Find parallel paths**: are there other code paths that perform the same operation? Does the fix apply to all of them?
 
-4. **CODER.md §4 compliance** — for every changed file, verify these are not violated:
+4. **[CODER.md](../factory/CODER.md) §4 compliance** — for every changed file, verify these are not violated:
    - **Enums for closed sets**: no raw strings where a const enum or union type exists. Grep for string literals passed to typed parameters.
    - **Booleans over string arrays**: fixed permission/flag sets use `{ key: boolean }` records, not `string[]`.
    - **Fail-closed defaults**: filters, permission checks, and gates deny on empty or absent input unless a documented legacy exception exists. Present-but-empty is always deny.
@@ -201,8 +202,8 @@ Rules:
 ## Rules
 
 - Be concise and direct. Lead with facts, not praise.
-- Every finding must include evidence: the actual code snippet or command output that proves the issue. Never open an issue without evidence.
-- Every finding names its location: quick-ref on the summary line, code-snip as the evidence in `<ID>.md`.
+- Verify each finding against the reviewed revision before recording it.
+- Put a quick-ref on the summary line and the supporting evidence in `<ID>.md`.
 - Distinguish bugs (will break) from issues (might break) from minor (won't break).
 - Never discard a potential finding. If you think something might not be important, log it as NEEDS_REVIEW with evidence — let the human decide. The agent does not get to silently drop findings.
 - Never flag pre-existing issues in files not touched by the PR.
@@ -214,14 +215,15 @@ Rules:
 - The review document contract (output format, issue tracking) is separate from the review judgment. The codebase is the source of truth for findings, not this file.
 - Do not write logs, patches, comment dumps, checkouts, or other working files into `~/reviews/`.
   - Allowed store files: [ISSUE_TRACKING.md § Allowed files](ISSUE_TRACKING.md#allowed-files).
-  - Evidence is a code-snip in `<ID>.md`; cite commits, tests, PR comments, and CI runs by SHA or URL instead of copying them ([ISSUE_TRACKING.md § Evidence](ISSUE_TRACKING.md#evidence)).
+  - Cite tracked code as `repo:hash:path:line`. Never copy a whole file.
+  - Follow [Issue Tracking § Evidence](ISSUE_TRACKING.md#evidence) for optional short excerpts.
   - Working output goes in `mktemp`.
 - When persisting to a `review.md` store, follow [ISSUE_TRACKING.md](ISSUE_TRACKING.md) for all file mechanics (`<ID>.md` detail files, `# SUMMARY`, keeping titles and detail in sync). Those rules do not apply to in-chat finding reports.
 
 ## Acceptance Gate Verification
 
 Before accepting a PR as review-complete, verify the acceptance gates from
-CODER.md §5. Each gate requires an artifact — no artifact means the gate
+[CODER.md](../factory/CODER.md) §5. Each gate requires an artifact — no artifact means the gate
 was not run.
 
 ### Process gates (verify artifacts exist)
@@ -269,19 +271,20 @@ was not run.
 - [ ] **S1 Checklists executed with artifacts**: `REVIEW_METHOD.md` checklist
   was run (this file). `SECURITY_REVIEW.md` check groups ran if the diff
   touches APIs/auth/credentials. `anti-patterns/CHECKLIST.md` ran against the
-  diff. Each has a filled item → pass/fail/N-A → quick-ref, or a code-snip if it failed.
+  diff. Each has a filled item → pass/fail/N-A → quick-ref, with `repo:hash:path:line` for failures.
 - [ ] **S2 Findings classified before fixes**: every finding is tagged
   on-objective / robustness-layer / out-of-scope. Robustness layers default to
   rejected pending user decision.
 - [ ] **S3 Fresh state**: review ran against current HEAD after `git fetch`.
   HEAD SHA is recorded.
+- [ ] **S4 Architectural invariants hold** — read the applicable project instructions. Verify each invariant against the affected code paths on the reviewed HEAD. Check that its verification still covers those paths. Cite the invariant ID, path, check, and result.
 
 ## Done Criteria
 
 A review is only complete when:
 
 - the review conclusions came from your own code review of the actual codebase
-- every finding is expressed in the finding grammar above, with a quick-ref location and code-snip evidence
+- every finding is expressed in the finding grammar above, with a quick-ref location and verifiable evidence
 - no potential finding was silently dropped
 
 ### Store done criteria (when persisting to `review.md`)

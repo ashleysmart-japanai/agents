@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Delivery cutoff · Proof chat</title>
+  <style>
+    :root {
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-6: 24px;
+      --space-8: 32px;
+      --paper: #faf9f5;
+      --surface: #fff;
+      --ink: #1c2a24;
+      --muted: #4d6056;
+      --line: #d6ded6;
+      --accent: #22563f;
+      --tint: #e7efe7;
+      --error: #8c3232;
+      font: 16px/24px system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body, h1, p, ol { margin: 0; }
+    body { min-width: 0; }
+    button, input { font: inherit; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .shell { width: 100%; max-width: 768px; padding-inline: var(--space-6); margin-inline: auto; }
+    .topbar { border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: var(--space-2); padding-block: var(--space-3); font-size: 14px; line-height: 20px; font-weight: 650; }
+    .brand-mark { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--accent); color: var(--surface); }
+    main { padding-block: var(--space-6) var(--space-8); }
+    h1 { font-size: 24px; line-height: 32px; letter-spacing: -.025em; }
+    .thread { display: grid; gap: var(--space-4); padding: 0; margin-block: var(--space-6); list-style: none; }
+    .message { display: grid; gap: var(--space-1); min-width: 0; }
+    .message--user { justify-self: end; justify-items: end; max-width: 80%; }
+    .message--assistant { justify-items: start; }
+    .speaker { color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 650; }
+    .bubble { min-width: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow-wrap: anywhere; }
+    .message--user .bubble { background: var(--tint); border-bottom-right-radius: 4px; }
+    .message--assistant .bubble { border-bottom-left-radius: 4px; }
+    .proof { max-width: 100%; }
+    .proof summary { display: flex; align-items: center; gap: var(--space-2); width: fit-content; min-height: 44px; padding-inline: var(--space-3); border: 1px solid var(--line); border-radius: 24px; background: var(--tint); color: var(--accent); cursor: pointer; list-style: none; font-size: 14px; line-height: 20px; font-weight: 650; }
+    .proof summary::-webkit-details-marker { display: none; }
+    .proof summary:hover, .proof[open] summary { border-color: var(--accent); }
+    .proof-chevron { transition: transform 150ms ease; }
+    .proof[open] .proof-chevron { transform: rotate(180deg); }
+    .proof-body { padding: var(--space-3); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+    .clarification { margin-block-start: var(--space-1); padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--accent); overflow-wrap: anywhere; }
+    .composer { display: grid; gap: var(--space-2); padding-block-start: var(--space-3); border-block-start: 1px solid var(--line); }
+    .composer label { font-size: 14px; line-height: 20px; font-weight: 650; }
+    .composer-row { display: flex; gap: var(--space-2); }
+    .composer input { flex: 1; min-width: 0; min-height: 44px; padding-inline: var(--space-3); border: 1px solid #96a59b; border-radius: 8px; background: var(--surface); color: var(--ink); }
+    .composer input::placeholder { color: var(--muted); }
+    button { min-height: 44px; padding-inline: var(--space-4); border: 1px solid transparent; border-radius: 8px; background: var(--accent); color: var(--surface); font-size: 14px; line-height: 20px; font-weight: 650; cursor: pointer; }
+    button:hover { background: #19432f; }
+    .inline-status { margin-block: var(--space-4); color: var(--muted); }
+    .inline-status--error { color: var(--error); }
+
+    @media (max-width: 639px) {
+      .shell { padding-inline: var(--space-4); }
+      main { padding-block: var(--space-4) var(--space-6); }
+      .thread { margin-block: var(--space-4); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .proof-chevron { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <path d="m4 8 2.5 2.5L12 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </span>
+      Proof chat
+    </div>
+  </header>
+
+  <main class="shell">
+    <h1>Delivery cutoff</h1>
+    <ol class="thread" aria-label="Conversation" role="list">
+      <li class="message message--user">
+        <span class="speaker">You</span>
+        <p class="bubble">What’s the cutoff for Friday delivery?</p>
+      </li>
+      <li class="message message--assistant">
+        <span class="speaker">Assistant</span>
+        <p class="bubble">Order by Thursday at 3 pm in the warehouse’s local time.</p>
+      </li>
+      <li class="message message--user">
+        <span class="speaker">You</span>
+        <p class="bubble">Does that still apply if Friday is a public holiday?</p>
+      </li>
+      <li class="message message--assistant">
+        <span class="speaker">Assistant</span>
+        <p class="bubble">The cutoff moves to Wednesday at 3 pm when the warehouse is closed on Friday.</p>
+        <details class="proof">
+          <summary>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 1.8 13 4v3.8c0 2.8-2 5-5 6.4-3-1.4-5-3.6-5-6.4V4l5-2.2Z" stroke="currentColor" stroke-width="1.2"/>
+              <path d="m5.7 7.9 1.5 1.5 3-3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Verified Proof
+            <svg class="proof-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="m3 4.5 3 3 3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </summary>
+          <div class="proof-body">
+            <p><strong>Source:</strong> Delivery policy §4, revision 7.</p>
+            <p>A Friday closure moves the order cutoff back one business day.</p>
+          </div>
+        </details>
+        <p class="clarification" id="clarification">Which warehouse should I check for you?</p>
+      </li>
+    </ol>
+
+    <p class="inline-status" id="status" role="status" hidden></p>
+    <form class="composer">
+      <label for="reply">Your reply</label>
+      <div class="composer-row">
+        <input id="reply" name="reply" placeholder="Enter a warehouse" aria-describedby="clarification" required>
+        <button type="submit">Send</button>
+      </div>
+    </form>
+  </main>
+
+  <script>
+    const thread = document.querySelector('.thread');
+    const form = document.querySelector('.composer');
+    const reply = document.querySelector('#reply');
+    const statusMessage = document.querySelector('#status');
+    const state = new URLSearchParams(location.search).get('state');
+
+    function showStatus(text, isError = false) {
+      statusMessage.classList.toggle('inline-status--error', isError);
+      statusMessage.hidden = false;
+      statusMessage.textContent = text;
+    }
+
+    if (state === 'empty') {
+      thread.hidden = true;
+      reply.removeAttribute('aria-describedby');
+      reply.placeholder = 'Ask about a delivery';
+      showStatus('Ask a question to start the conversation.');
+    } else if (state === 'loading') {
+      showStatus('Assistant is checking the delivery policy…');
+    } else if (state === 'error') {
+      showStatus('The reply could not be sent. Check your connection and try again.', true);
+    }
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const text = reply.value.trim();
+      if (!text) {
+        showStatus('Enter a reply before sending.', true);
+        reply.focus();
+        return;
+      }
+      const message = thread.querySelector('.message--user').cloneNode(true);
+      message.querySelector('.bubble').textContent = text;
+      if (thread.hidden) thread.replaceChildren();
+      thread.hidden = false;
+      thread.append(message);
+      form.reset();
+      showStatus('Reply added to the prototype.');
+      reply.focus();
+    });
+  </script>
+</body>
+</html>

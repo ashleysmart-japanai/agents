@@ -35,6 +35,9 @@ See [reference/design-principles/CHECKLIST.md](../reference/design-principles/CH
 - [ ] Are HTTP-layer error types (e.g., NestJS `HttpException`, Express `HttpError`) confined to controllers and error filters — never thrown inside service/domain/data layers? Throwing HTTP exceptions deep in the stack causes: (1) framework class dependencies in business logic, (2) broken `$transaction` / unit-of-work patterns when bundlers (webpack) destroy the class hierarchy, (3) premature formatting of errors before the system is ready to produce an HTTP response. Services should throw plain domain errors (e.g., `OntologyValidationError` with an error code); the controller or error filter maps them to HTTP status codes at the boundary.
 
 ### MVC / Layer Discipline
+- [ ] Does every changed architectural unit trace to its own requirements and acceptance criteria?
+- [ ] Do changed units use declared interfaces for cross-unit calls and keep state changes under the owning unit?
+- [ ] Does verification exercise each changed interface and its affected consumers?
 - [ ] Are views/templates free of business logic? Conditionals like `if (status == "approved")` or `if (type == "abc")` in UI components are controller/service logic that leaked into the view — extract to a computed property, helper, or the model layer.
 - [ ] Are controllers thin? Controllers should map requests to service calls and service results to responses. Branching on domain values, computing derived state, or orchestrating multi-step workflows belongs in the service/domain layer.
 - [ ] Is formatting and display logic confined to the view layer? The model and controller should not produce HTML, CSS classes, or user-facing strings — the view maps model state to presentation.

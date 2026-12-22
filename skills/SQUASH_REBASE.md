@@ -32,12 +32,14 @@ python3 ~/agents/skills/squash_rebase.py --repo <repo-path> [--branch <name>] [-
 - **Exit 3 — rebase conflict. This is expected, not a bug.** A conflict just means main touched the same files. The rebase is left in progress. Do this:
   1. Resolve the conflicts in the listed files.
   2. `git -C <repo> add <files>` then `git -C <repo> rebase --continue`.
-  3. Re-run the script. It picks up the pre-squash record from `.git/squash-rebase-intent.json`, verifies the result, reports the file/line drift your resolution caused, and pushes.
+  3. Re-run the script from the same checkout with the same system temp directory. It picks up the pre-squash record, verifies the result, reports the file/line drift your resolution caused, and pushes.
 - Do NOT abandon the task, `rebase --abort`, or hand-rebuild history just because the script printed a conflict. Only abort if the user says to, using the recovery command the script printed.
 - **Exit 1 — a safety check failed.** The branch was restored to its original tip and nothing was pushed. Report the failure to the user; do not "fix it up" by hand.
 - **Drift report.** After a conflict resolution the post-rebase diff will legitimately differ from the pre-squash record. The script prints exactly which files/line counts changed — include that report when telling the user what happened, and confirm before pushing if drift exists.
 
 ## Recovery
+
+The script gives each new run a uniquely named recovery record using Python's `tempfile.mkstemp`. The record lives in `squash-rebase-<uid>` under Python's system temp directory. Keep the printed record available until the push completes. If the checkout and branch have multiple records, pass `--resume <record-path>` with the path printed by the run you are resuming.
 
 The script prints a `recovery` line (`git reset --hard <original-tip>`) before rewriting anything. If a run is interrupted, use that line to restore the branch.
 

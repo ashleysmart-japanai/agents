@@ -14,5 +14,5 @@
 - **Privacy:** keep identifiable records out of reusable skill references and generated knowledge graphs.
 - **Knowledge boundary:** retrieve method guidance from the selected analyst skill graph and its allowlisted reference pages.
 - **Task data:** analyze user-authorized datasets separately from the method knowledge graph.
-- **Graphify:** code-dependency analysis is a separate gated workflow; this curated graph is not a Graphify index.
+- **Code dependencies** — use the gated QMD workflow in `skills/graphify/SKILL.md` for source lookup and verify relationships in code.
 - **Provenance:** these methods are newly authored analytical guidance, not claims extracted from the DS/FDE training slides.

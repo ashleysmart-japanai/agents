@@ -24,8 +24,7 @@ Agent rules for the tasking file. The human spec's convention — tiers, locatio
 
 ## Authorship
 
-- The human owns the spec's content; the agent may hold the pen — the `task.md` contract (`review/TASK_FILE.md`).
-  - The agent drafts from the human's words, near-verbatim, formatted into the tier shape; it shows the draft and writes on approval.
+- The human owns the spec's content. [Specer](../factory/SPECER.md) drafts from the human's words, near-verbatim, and writes on approval under the [task file contract](../review/TASK_FILE.md).
   - Allowed: grammar, spelling, expanding shorthand, placing text under the right heading.
   - Not allowed: rephrasing, summarising, or adding content the human did not say — no invented requirements, design, or alternatives.
 - The agent's own analysis goes in the tasking file (§ Tasking file) — the approach, the alternatives, and the task list are the agent's, never the spec's.
@@ -54,14 +53,14 @@ Agent rules for the tasking file. The human spec's convention — tiers, locatio
 - The agent owns it; humans read and approve it.
 - It references the human spec by `R<id>` / `AC<id>`; it does not restate requirements.
 - It holds the agent-authored sections (8–11) and the agent's derived artifacts, including:
-  - Gap assumptions (`CODER.md` §1).
+  - Gap assumptions ([CODER.md](../factory/CODER.md) §1).
   - The input-state × behaviour matrix when the spec lacks one (P1).
   - The anti-pattern check (P3).
   - The acceptance-criterion → test mapping (P2).
   - Open questions for the human.
 - Same style and tracker rules as the spec: terse-srp-dot-point throughout (§ Objective), not a tracker (§ The tasking file is not a tracker). `/check-spec` rejects prose lines in it.
 - Its commit is separate from code commits.
-- The tasking phase ends the turn with the tasking file pushed and an approval request (`CODER.md` §5 Two phases).
+- The tasking phase ends the turn with the tasking file pushed and an approval request ([CODER.md](../factory/CODER.md) §5 Two phases).
 - It is a draft until a human has read it end to end and approved it explicitly in the thread or PR.
   - Silence is not approval; "confirmed offline" is not approval.
   - The agent records where the approval is.
@@ -97,6 +96,9 @@ Format:
 ```
 
 - Every sub-line is a nested dot point — `/check-spec` rejects indented prose continuations.
+- For an architectural change, give each implementation task one owning unit. List its `R<n>` and `AC<n>` references, affected paths, and interface dependencies. Use separate tasks for units that need to change together and state their dependency order.
+- Put the walking skeleton first for a new or substantially changed workflow. Make later tasks depend on both its observed end-to-end pass and the user's explicit approval of the [sanity check](../factory/SPECER.md#human-sanity-check).
+- Sequence chat-tool work as one [vertical slice](../factory/SPECER.md#expand-one-vertical-slice-at-a-time) per task. Name the entry and exit points, allowed production paths, previous checkpoint, and required red and green holdout evidence. Include any proposed skeleton change in the plan.
 
 One commit per task. The checklist is the progress tracker.
 
@@ -105,6 +107,9 @@ One commit per task. The checklist is the progress tracker.
 Every requirement is covered. The plan is a floor, not a ceiling — implementation derives more tests than it names (see § Acceptance criteria are guides, not inventories).
 
 - Every requirement has at least one test.
+- Verify unit behavior through its declared interface. Add an integration check for each changed connection between units.
+- Map each applicable `INV-<n>` from the project instructions to its named check and expected result.
+- For systemic defects, plan the runtime audit before production edits and a property or architecture regression test across the affected paths.
 - The plan names groups of testing, never the test inventory.
 - Happy path per requirement
 - Error cases from the spec's requirements
@@ -179,6 +184,6 @@ Add project-specific items from `@review/SECURITY_REVIEW.md` when applicable. Co
   micro-requirements. Only ask when those conventions give no clear answer.
   A change of code direction is recorded in the tasking file (small drift) or
   asked about (large divergence) — the agent does not rewrite the spec. See
-  CODER.md §1 for the full divergence-by-size rule.
+  [CODER.md](../factory/CODER.md) §1 for the full divergence-by-size rule.
 - Every requirement must be verifiable.
 - Keep all sections in sync. A gap between them is a bug in the spec.

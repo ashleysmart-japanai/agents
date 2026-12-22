@@ -11,8 +11,8 @@ Procedure (squash BEFORE rebase — the order is the point):
 
 On a rebase conflict the script exits 3 and leaves the rebase in progress:
   resolve the conflicts, `git add`, `git rebase --continue`, then RE-RUN this script.
-The re-run finds the pre-squash record (saved in .git/squash-rebase-intent.json), verifies
-the result, reports the file/line drift the resolution caused, and pushes.
+The re-run finds the pre-squash record in the system temp directory, verifies the
+result, reports the file/line drift the resolution caused, and pushes.
 
 Checks:
   - before vs after squash: tree, file list, and per-file +/- line counts must match 100%,
@@ -23,6 +23,7 @@ Checks:
 Usage:
   python3 squash_rebase.py --repo PATH [--branch NAME] [--push] [--yes]
       [--remote origin] [--main main] [--message TEXT | --message-file F] [--no-fetch]
+      [--resume RECORD]
 
 Without --push it stops right before pushing and prints the push command (safe default).
 
@@ -31,8 +32,10 @@ Exit codes: 0 ok · 1 check failed (branch restored, nothing pushed) · 2 bad us
 """
 
 import argparse
+import hashlib
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -100,17 +103,37 @@ def derive_message(repo, base, explicit, message_file):
     return subjects[0] + "\n\nSquashed commits:\n" + "\n".join(f"- {s}" for s in subjects)
 
 
-def load_intent(path, branch):
-    if not os.path.exists(path):
-        return None
-    with open(path) as fh:
-        data = json.load(fh)
-    return data if data.get("branch") == branch else None
+def recovery_location(gitdir, branch):
+    state_dir = Path(tempfile.gettempdir()) / f"squash-rebase-{os.getuid()}"
+    identity = os.fsencode(os.path.realpath(gitdir)) + b"\0" + os.fsencode(branch)
+    key = hashlib.sha256(identity).hexdigest()
+    return state_dir, f"intent-{key}-"
 
 
-def save_intent(path, branch, original_tip, files):
-    with open(path, "w") as fh:
-        json.dump({"branch": branch, "original_tip": original_tip, "files": files}, fh, indent=1)
+def find_intent(directory, prefix, resume):
+    records = sorted(directory.glob(f"{prefix}*.json"))
+    if resume:
+        path = Path(os.path.abspath(resume))
+        if path not in records:
+            raise Abort(f"recovery record does not match this checkout and branch: {path}")
+        return path
+    if len(records) > 1:
+        choices = "\n".join(f"  {path}" for path in records)
+        raise Abort(f"multiple recovery records found; use --resume with the record from your run:\n{choices}")
+    return next(iter(records), None)
+
+
+def save_intent(directory, prefix, original_tip, files):
+    directory.mkdir(mode=0o700, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=".json")
+    path = Path(name)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            json.dump({"original_tip": original_tip, "files": files}, fh, indent=1)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return path
 
 
 def restore(repo, tip):
@@ -128,6 +151,7 @@ def main():
     ap.add_argument("--no-fetch", action="store_true")
     ap.add_argument("--push", action="store_true")
     ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--resume", metavar="RECORD", help="resume using the printed recovery record")
     args = ap.parse_args()
 
     repo = os.path.abspath(args.repo)
@@ -169,16 +193,19 @@ def main():
 
         # Pre-squash record of the intended diff (files + per-file line counts).
         # If the branch is already a single commit and a record exists (conflict re-run), reuse it.
-        intent_path = os.path.join(gitdir, "squash-rebase-intent.json")
-        intent = load_intent(intent_path, branch) if count == 1 else None
-        if intent:
+        if args.resume and count != 1:
+            raise Abort("--resume requires the branch to have one commit above its merge-base")
+        state_dir, prefix = recovery_location(gitdir, branch)
+        intent_path = find_intent(state_dir, prefix, args.resume) if count == 1 else None
+        if intent_path:
+            with intent_path.open() as fh:
+                intent = json.load(fh)
             intended, original_tip = intent["files"], intent["original_tip"]
             print(f"resuming with pre-squash record from {intent_path}")
         else:
             intended, original_tip = numstat(repo, squash_base, "HEAD"), head
             if not intended:
                 raise Abort("empty diff vs merge-base — nothing to do")
-            save_intent(intent_path, branch, original_tip, intended)
 
         print("=" * 70)
         print(f"branch      : {branch}")
@@ -193,6 +220,10 @@ def main():
             if input("proceed with squash + rebase? [y/N] ").strip().lower() not in ("y", "yes"):
                 print("aborted by user — nothing changed")
                 return 0
+
+        if intent_path is None:
+            intent_path = save_intent(state_dir, prefix, original_tip, intended)
+            print(f"recovery record: {intent_path}", flush=True)
 
         # --- step 3: squash to the squash hash, then verify a 100% match ---
         if count > 1:
@@ -267,12 +298,11 @@ def main():
                 return 0
         print(f"\npushing: {push_cmd}")
         git(repo, "push", "--force-with-lease", args.remote, branch)
-        if os.path.exists(intent_path):
-            os.unlink(intent_path)
+        intent_path.unlink(missing_ok=True)
         print("pushed with --force-with-lease.")
         return 0
 
-    except Abort as e:
+    except (Abort, OSError, json.JSONDecodeError) as e:
         print(f"\nABORTED: {e}", file=sys.stderr)
         return 1
 

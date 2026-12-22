@@ -6,12 +6,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('reviewer_kg', REPO / 'scripts/build_reviewer_kg.py')
+assert SPEC is not None and SPEC.loader is not None
 kg = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(kg)
 
@@ -124,7 +126,7 @@ class ReviewerKgTests(unittest.TestCase):
         self.assertIn('discussion', node['description'])  # wrapped URL line stays in its field
         self.assertIn('parseOrder(body ?? {});', node['evidence'])
         self.assertEqual(self.nodes()['finding:shop-pr-1/B2.bbbbbbbbbbbbbbbbbbbbbb']['outcome'], 'rejected')
-        relations = {(l['source'], l['relation'], l['target']) for l in self.graph()['links']}
+        relations = {(link['source'], link['relation'], link['target']) for link in self.graph()['links']}
         self.assertIn(('finding:shop-pr-1/B1.aaaaaaaaaaaaaaaaaaaaaa', 'cites',
                        'reference:reference/anti-patterns/defensive-duct-taping.md'), relations)
         self.assertIn(('finding:shop-pr-1/B1.aaaaaaaaaaaaaaaaaaaaaa', 'similar_to',
@@ -151,6 +153,64 @@ class ReviewerKgTests(unittest.TestCase):
         self.assertEqual(top_two, {NULL_FALLBACK['id']: 'fixed', NULL_FALLBACK_REJECTED['id']: 'rejected'})
         self.assertNotIn(SQL_COLUMN['id'], [r['id'] for r in report['findings']])
         self.assertIn('Defensive Duct-Taping', [r['title'] for r in report['references']])
+
+    def test_named_service_lookup_uses_document_content_and_preserves_supersession(self):
+        self.run_cli('build')
+        checkout = self.root / 'shop'
+        steering = checkout / 'steering/orders'
+        specs = checkout / 'specs/orders'
+        steering.mkdir(parents=True)
+        specs.mkdir(parents=True)
+        (steering / 'old.md').write_text('# Contract\n\n## Request body\n\nThe request always accepts an empty body.\n')
+        (specs / 'microspec.md').write_text(
+            '# Current contract\n\nSupersedes: [prior contract](../../steering/orders/old.md#request-body)\n\n'
+            'The controller rejects a fabricated empty object and validates the parsed request body.\n\n'
+            '## Fallback behavior\n\nThe request body fallback must never fabricate an empty object.\n')
+        (specs / 'tasks.md').write_text('# Excluded task list\n')
+        (checkout / 'steering/unrelated.md').write_text('# Unrelated service\n')
+        command = ['--service-dir', str(self.root / 'services')]
+        target = ['orders', '--repo-root', str(checkout)]
+        built = json.loads(self.run_cli(*command, 'kg_build', *target))
+        self.assertEqual(built['documents'], 2)
+        self.assertEqual(Path(built['output']), self.root / 'services/service-orders/graph.json')
+        graph = json.loads(Path(built['output']).read_text())
+        nodes = {node['id']: node for node in graph['nodes']}
+        old = nodes['section:steering/orders/old.md:3']
+        self.assertEqual(old['superseded_by'], ['section:specs/orders/microspec.md:1'])
+        self.assertEqual(old['source_file'], 'steering/orders/old.md')
+        self.run_cli(*command, 'kg_lint', 'orders')
+        context = json.loads(self.run_cli(*command, 'kg_context', *target))
+        self.assertEqual(context['checkout'], str(checkout.resolve()))
+        self.assertEqual(context['steering_kg'], str(Path(built['output']).resolve()))
+        self.assertEqual(context['review_kg'], str((self.out / 'graph.json').resolve()))
+        claim = 'shop-pr-1/' + NULL_FALLBACK['id']
+        run = self.run_cli('run-start', '--target', claim, '--log-root', str(self.root / 'runs')).strip()
+        report = json.loads(self.run_cli(*command, 'kg_lookup', *target, '--finding', claim,
+                                         '--log-run', run, '--format', 'json'))
+        self.assertEqual(len(report['matches']), 3)
+        self.assertEqual(report['matches'][1]['graph'], 'steering')
+        self.assertTrue(report['matches'][1]['citation'].startswith('specs/orders/microspec.md:'))
+        self.assertTrue(report['matches'][0]['citation'].startswith('shop-pr-1/'))
+        rendered = Path(self.run_cli('run-report', '--run', run).strip()).read_text()
+        self.assertIn(report['matches'][1]['citation'], rendered)
+        with self.assertRaisesRegex(SystemExit, 'rebuild it'):
+            self.run_cli(*command, 'kg_context', 'orders', '--repo-root', str(self.root))
+
+    def test_invalid_claim_is_disproved_in_store_and_indexed_by_reviewer_kg(self):
+        store = self.reviews / 'shop-pr-1'
+        finding = dict(NULL_FALLBACK, status='OPEN', fixed='')
+        write_store(self.reviews, 1, [finding])
+        index = store / 'review.md'
+        index.write_text(index.read_text().replace('# SUMMARY', f"open:{finding['id']}\n\n# SUMMARY"))
+        subprocess.run([sys.executable, str(REPO / 'skills/review_triage.py'), '--dir', str(store),
+                        'invalidate', finding['id'], '--evidence', 'test_orders.py:44',
+                        '--why', 'The controller exercises the missing-body input and rejects it.'],
+                       check=True, capture_output=True, text=True)
+        self.assertIn('open:none', index.read_text())
+        self.assertIn(f"- [x] {finding['id']} - INVALID", index.read_text())
+        self.assertIn('disproof:', (store / f"{finding['id']}.md").read_text())
+        self.run_cli('build')
+        self.assertEqual(self.nodes()[f"finding:shop-pr-1/{finding['id']}"]['outcome'], 'invalid')
 
     def test_remember_supersedes_without_deleting_and_match_shows_current(self):
         self.run_cli('build')
@@ -261,8 +321,8 @@ class ReviewerKgTests(unittest.TestCase):
         self.assertIn('resolved by reviewer', report['findings'][0]['reviewer_ack'])
         self.assertIn('#reply', report['findings'][0]['reply'])
         self.assertEqual([s['name'] for s in report['steering']], ['boundary-validation-only'])
-        relations = {(l['relation'], l['target']) for l in self.graph()['links']
-                     if l['source'] == f"finding:shop-pr-1/{NULL_FALLBACK['id']}"}
+        relations = {(link['relation'], link['target']) for link in self.graph()['links']
+                     if link['source'] == f"finding:shop-pr-1/{NULL_FALLBACK['id']}"}
         self.assertIn(('steered_by', 'steering:shop-pr-1/boundary-validation-only'), relations)
 
     def test_match_ranks_graphify_retrieved_candidates(self):
@@ -291,7 +351,7 @@ class ReviewerKgTests(unittest.TestCase):
         self.run_cli('log', '--run', str(run), '--claim', claim, '--kind', 'proposal',
                      '--text', 'Reject a missing body with 400 at the controller', '--ref',
                      'reference/anti-patterns/defensive-duct-taping.md')
-        events = [json.loads(l) for l in (run / 'events.jsonl').read_text().splitlines()]
+        events = [json.loads(line) for line in (run / 'events.jsonl').read_text().splitlines()]
         self.assertEqual([e['kind'] for e in events], ['kg_match', 'kept', 'proposal'])
         self.assertEqual(events[0]['data']['priors'][0]['id'], NULL_FALLBACK_REJECTED['id'])
         report = Path(self.run_cli('run-report', '--run', str(run)).strip()).read_text()
@@ -334,7 +394,7 @@ class ReviewerKgTests(unittest.TestCase):
 
     def test_every_edge_has_a_graphify_context(self):
         self.run_cli('build')
-        self.assertTrue(all(l['context'] == l['relation'] for l in self.graph()['links']))
+        self.assertTrue(all(link['context'] == link['relation'] for link in self.graph()['links']))
 
     @unittest.skipUnless(shutil.which('graphify') or os.path.exists(os.path.expanduser('~/.local/bin/graphify')),
                          'graphify not installed')

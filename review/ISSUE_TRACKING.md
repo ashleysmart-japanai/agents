@@ -5,7 +5,7 @@ This document specifies the **persisted `review.md` store**: how the finding gra
 - Store review output in `~/reviews/<repo>-pr-<number>/`.
 - Use `review.md` as the index file. It contains only `# META` and `# SUMMARY`.
 - Use `feedback.md` as the external feedback ingress file.
-- Use `task.md` as the coder's task context file ([TASK_FILE.md](TASK_FILE.md)).
+- Use `task.md` as the factory team's task context file ([TASK_FILE.md](TASK_FILE.md)).
 - Store every issue's detail record in its own `<ID>.md` file.
 - `review.md` never contains detail records.
 - Migrate legacy files from `~/reviews/<repo>-pr-<number>-review.md`.
@@ -95,6 +95,7 @@ When asked to provide a list of open `NEEDS_REVIEW` items, list `:reviewer`, `:c
   - Remove a scratch checkout after use.
 - Do not save PR comment dumps, external-review snapshots, or claim maps (`sources/`, `external-review-*.json`, `comments-*.json`).
   - Record each point as an issue instead.
+- Do not place symlinks or copies of Git-tracked files under `~/reviews/`.
 - Do not save copies or backups of `review.md` or detail files (`history/`, `pre-*.md`, `*-backup.md`).
 - Do not save full logs or raw tool output (`*.log`, `evidence/`, `rebase-*`).
 - Do not save patches, bundles, probe scripts, or test specs (`*.patch`, `*.bundle`, `*.cjs`, `*.spec.ts`).
@@ -106,10 +107,17 @@ When asked to provide a list of open `NEEDS_REVIEW` items, list `:reviewer`, `:c
 
 ### Evidence
 
-- Evidence is a code-snip in the `<ID>.md` `evidence:` field.
-- Keep a code-snip to the lines that prove the claim.
+- Record the observed behavior and its cause in `<ID>.md`.
+- **Never copy a whole file into the review store**, even a one-line file or a file split across excerpts.
+- Cite committed code in `evidence:` as `repo:hash:path:line`.
+- Use the repository name, reviewed commit SHA, repository-relative path and 1-based line number.
+- If the excerpt would cover the whole file, omit it and give the reference alone.
+- Include a [short code excerpt](../style/CODE_SNIP.md) in `evidence:` when it helps prove the issue or [find recurring bugs](QMD_BUGS.md).
+- Prefer the distinctive condition or call that caused the failure.
+- Quote the fewest relevant lines verbatim, typically 2–5 lines.
+- Preserve existing evidence and response history.
 - Quote the failing assertion or error lines from a log, not the log.
-- Reference what git or GitHub already holds; do not copy it.
+- Use durable references for Git and GitHub evidence.
   - A commit is cited by SHA.
   - A test is cited by `<sha> <file:case>`.
   - A PR comment or review is cited by its URL.
@@ -136,7 +144,7 @@ When asked to provide a list of open `NEEDS_REVIEW` items, list `:reviewer`, `:c
 - Not-closed statuses are `OPEN`, `NEEDS_REVIEW:reviewer`, `NEEDS_REVIEW:coder`, `NEEDS_REVIEW:cascade`, `NEEDS_REVIEW:external`, `DEFERRED`, and `UNPROVEN`.
 - If there are no not-closed issues, write `open:none`.
 - Update `open:` on any status change, including moves to `UNPROVEN` and `OUT_OF_SCOPE`.
-- Do not list closed IDs in `open:`. Closed statuses are `CLOSED verified:<yyyy-mm-dd>`, `WILL_NOT_FIX`, and `OUT_OF_SCOPE`.
+- Do not list closed IDs in `open:`. Closed statuses are `CLOSED verified:<yyyy-mm-dd>`, `WILL_NOT_FIX`, `OUT_OF_SCOPE`, and `INVALID`.
 - The `open:` key name is legacy; it tracks not-closed IDs, not only issues with status `OPEN`.
 - Add other grepable metadata only as `key:value` lines under `# META`.
 
@@ -150,12 +158,12 @@ When asked to provide a list of open `NEEDS_REVIEW` items, list `:reviewer`, `:c
 - Do not add prose.
 - Keep exactly one summary item per issue ID.
 - Each item uses the finding grammar line format from [REVIEW_METHOD.md § Finding Grammar](REVIEW_METHOD.md#finding-grammar).
-- The summary line carries a quick-ref (`~/agents/style/QUICK_REF.md`); the `<ID>.md` evidence is a code-snip (`~/agents/style/CODE_SNIP.md`).
+- Put a quick-ref on the summary line and the [evidence](#evidence) in `<ID>.md`.
 - The status tokens, severity values, and ID prefixes are defined in REVIEW_METHOD.md. Do not redefine them here.
 - The `<title>` is a short label, not a description. Keep it under one line. Full details go in `<ID>.md`.
 - Use `[ ]` for not-closed issues; `[x]` for closed issues. Do not use `[?]`.
 - Not-closed statuses: `OPEN`, `NEEDS_REVIEW:reviewer`, `NEEDS_REVIEW:coder`, `NEEDS_REVIEW:cascade`, `NEEDS_REVIEW:external`, `DEFERRED`, `UNPROVEN`.
-- Closed statuses: `CLOSED verified:<yyyy-mm-dd>`, `WILL_NOT_FIX`, `OUT_OF_SCOPE`.
+- Closed statuses: `CLOSED verified:<yyyy-mm-dd>`, `WILL_NOT_FIX`, `OUT_OF_SCOPE`, `INVALID`.
 - Do not put a category token after the ID.
 - Put location keys in the title text.
 - Sort by prefix order (`B`, `SEC`, `I`, `S`, `O`, `D`, `T`, `M`), then by issue ID within each prefix.
@@ -181,9 +189,9 @@ When asked to provide a list of open `NEEDS_REVIEW` items, list `:reviewer`, `:c
 - Required field: `evidence:`.
 - Required field: `fix:`.
 - Required field: `reverify:`.
-- `fix:` records the reviewer's **suggested** fix — untrusted input kept for the record; the coder designs the actual fix from its own trace (CODER.md §5, review-triage skill).
+- `fix:` records the reviewer's **suggested** fix — untrusted input kept for the record; the coder designs the actual fix from its own trace ([CODER.md](../factory/CODER.md) §5, review-triage skill).
 - The detail `status:` value must match the status in that issue's `# SUMMARY` item.
-- Valid detail statuses are `OPEN`, `NEEDS_REVIEW:reviewer`, `NEEDS_REVIEW:coder`, `NEEDS_REVIEW:cascade`, `NEEDS_REVIEW:external`, `DEFERRED`, `UNPROVEN`, `CLOSED verified:<yyyy-mm-dd>`, `WILL_NOT_FIX`, and `OUT_OF_SCOPE`.
+- Valid detail statuses are `OPEN`, `NEEDS_REVIEW:reviewer`, `NEEDS_REVIEW:coder`, `NEEDS_REVIEW:cascade`, `NEEDS_REVIEW:external`, `DEFERRED`, `UNPROVEN`, `CLOSED verified:<yyyy-mm-dd>`, `WILL_NOT_FIX`, `OUT_OF_SCOPE`, and `INVALID`.
 - Optional field `redlight:` — `pending`, `n/a-docs` (doc-claim or style-claim: a claim against a non-executable artifact, or a style-only code change with no observable behavior difference — no test constructable, whatever the size of the change), `<sha> <file:case>` of the committed failing test, or `disproof <sha> <file:case>` of the committed green disproof test, per the review-triage skill (`~/agents/skills/REVIEW_TRIAGE.md`).
 - Field `justification:` — required on every fix-path close (review-triage `close` refuses without it): why the fix resolves the defect class fully and will not compound. This is the record the cascade procedure audits when a later claim cascades from this fix.
 - Never delete a detail file.
@@ -198,7 +206,7 @@ When asked to provide a list of open `NEEDS_REVIEW` items, list `:reviewer`, `:c
 - Include enough context to re-verify the finding later.
 - Use the ID prefix rules from `# SUMMARY`.
 - Severity values are `CRITICAL`, `HIGH`, `MEDIUM`, and `LOW`.
-- Always include the actual code snippet or command output that proves the issue.
+- Record [evidence](#evidence) that lets the reviewer verify the issue.
 - Never open an issue without evidence.
 - Create `<ID>.md` with the full detail record.
 - Add the ID to the `open:` line in `# META`.
@@ -227,6 +235,7 @@ When asked to provide a list of open `NEEDS_REVIEW` items, list `:reviewer`, `:c
 - An external claim (`source:external`) moves to `OUT_OF_SCOPE` or `CLOSED verified:` only via `NEEDS_REVIEW:external` and the external reviewer's recorded agreement (`reviewer-ack:`), per the review-triage skill.
 - Only the user/human may move an issue to `DEFERRED`. Agents must never set this state.
 - Only the user/human may move an issue to `WILL_NOT_FIX`. Agents must never set this state.
+- KG review may record `INVALID` only with conclusive disproof from the current checkout. Use `review_triage.py --dir <store> invalidate <full ID> --evidence <citation> --why <reason>`. The command preserves the original claim and appends `disproof:`, then checks the store. It closes an eligible internal item in the summary and removes it from `open:`. For an external claim it records `proposed:INVALID` and awaits reviewer acknowledgement under `NEEDS_REVIEW:external`.
 
 For `NEEDS_REVIEW:reviewer`:
 
@@ -275,7 +284,9 @@ For `UNPROVEN` (coder-set, red-light procedure only):
 - Keep or add the ID in the `open:` line in `# META`.
 - Keep the `# SUMMARY` checkbox unchecked and change the summary status to `UNPROVEN`.
 - Update `status:` in `<ID>.md` to `UNPROVEN`.
-- Add the attempted red-light probe (test code) and its passing output to `evidence:` in `<ID>.md`. The entry is invalid without it.
+- Record the attempted probe and its passing result in `evidence:`.
+- Cite a committed test with `repo:hash:path:line` and the test case name.
+- Describe an uncommitted probe and how to reproduce it.
 
 ## Reopening an issue
 
@@ -363,7 +374,7 @@ description:
 
 evidence:
 ```evidence
-<code snippet or command output showing the problem>
+<repo>:<reviewed-sha>:path/file.ts:10 — <observed failure>
 ```
 
 fix:<what needs to change>
@@ -385,7 +396,7 @@ description:
 
 evidence:
 ```evidence
-<original proof snippet or command output - preserved unchanged>
+<repo>:<reviewed-sha>:path/file.ts:42 — <original observation>
 ```
 
 fix:<original fix guidance - preserved unchanged>

@@ -72,7 +72,8 @@ A **claim-brief** describes one review claim to the user in chat. Use it when th
 
 Run this for every claim-brief, before writing it. Do each step; do not shorten it.
 
-1. Use the shared graph: `python3 ~/agents/scripts/build_reviewer_kg.py match --finding <store>/<ID> --top 3`.
+1. Retrieve similar cases with [Bugs like this one](../review/QMD_BUGS.md).
+   - Check decisions in the shared graph with `python3 ~/agents/scripts/build_reviewer_kg.py match --finding <store>/<ID> --top 3`.
    - Do not pass `--out`, and do not build a private copy of the graph.
    - Do not lower `--top` or `--top-refs`.
    - A claim that is not in the graph is read from its review store; `match` still works.
@@ -81,7 +82,7 @@ Run this for every claim-brief, before writing it. Do each step; do not shorten 
 4. Keep a prior that matches the problem; drop a wording-only match, and say so.
 5. A user ruling (`prejudgement` basis `user-ruling`) decides the handling; follow it and cite its ID.
 6. Read the `reviewer suggested` line of the claim; compare it with the decided priors.
-7. The search fails: write `KG search failed: <error>` in Prior evidence; do not fill the section from other sources.
+7. Report each failed lookup in Prior evidence. Keep verified results from the successful lookup and flag missing decision coverage.
 
 Never use as prior evidence:
 
